@@ -126,6 +126,12 @@
   let preferredCoach = localStorage.getItem("david-selected-coach");
   let selectedIndex = Math.max(0, coaches.findIndex(c => c.id === preferredCoach));
   let voiceState = "off"; // off | connecting | listen | reply
+  let runnerSpeaking = false;
+  let motionMode = "";
+  let idleTimer;
+  const meiWarmup = [
+    [null, 6200], ["shoulders", 4000], [null, 6700], ["hips", 4000], [null, 5100],
+  ];
   let sending = false;
   let muted = localStorage.getItem("david-spoken-replies") === "off";
   let chatGeneration = 0;
@@ -254,7 +260,12 @@
     onTurn: sendTurn,
     onError: showError,
     onAmplitude: setAmplitude,
+    onUserSpeech() {
+      runnerSpeaking = true;
+      syncConversationMotion();
+    },
     onState(nextState) {
+      if (nextState !== voiceState || nextState === "off") runnerSpeaking = false;
       voiceState = nextState;
       const isLive = voiceState !== "off";
       const label = isLive ? "End live voice session" : "Start live voice session";
@@ -454,23 +465,45 @@
   // =========================================================================
   // COACH SELECTION, PROFILE SYNC & ROSTER RENDERING
   // =========================================================================
-  function syncConversationMotion() {
+  function setMotionClip(clip) {
     const motion = $("conversation-motion");
-    const id = currentCoach().id;
-    const active = !viewSession.hidden && !$("chat").hidden && !prefersReducedMotion()
-      && (voiceState !== "off" || figureButton.classList.contains("is-speaking"));
-    if (!active || !["david","nia","luca","mei"].includes(id)) {
+    if (!clip) {
       motion.hidden = true;
       motion.removeAttribute("src");
       return;
     }
-    const src = "assets/coaches/" + id + "-conversation.webp";
+    const src = "assets/coaches/" + clip + ".webp";
     if (motion.getAttribute("src") === src) return;
     motion.hidden = true;
     motion.onload = () => { if (motion.getAttribute("src") === src) motion.hidden = false; };
     motion.onerror = () => { motion.hidden = true; };
     motion.src = src;
   }
+
+  function playWarmupPhase(index) {
+    const [gesture, duration] = meiWarmup[index];
+    setMotionClip(gesture && "mei-" + gesture);
+    idleTimer = setTimeout(() => playWarmupPhase((index + 1) % meiWarmup.length), duration);
+  }
+
+  function syncConversationMotion() {
+    const id = currentCoach().id;
+    const visible = !document.hidden && !viewSession.hidden && !$("chat").hidden && !prefersReducedMotion();
+    const speaking = voiceState === "speaking" || figureButton.classList.contains("is-speaking");
+    let mode = "still";
+    if (visible && id === "mei") {
+      mode = runnerSpeaking || voiceState === "reply" || speaking ? "attentive" : "warmup";
+    } else if (visible && ["david", "nia", "luca"].includes(id) && (voiceState !== "off" || speaking)) {
+      mode = id + "-conversation";
+    }
+    if (mode === motionMode) return;
+    motionMode = mode;
+    figureButton.dataset.motion = mode;
+    clearTimeout(idleTimer);
+    if (mode === "warmup") playWarmupPhase(0);
+    else setMotionClip(mode === "attentive" ? "mei-attend" : mode === "still" ? null : mode);
+  }
+  document.addEventListener("visibilitychange", syncConversationMotion);
   matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", syncConversationMotion);
 
   function clearReactionVideo() {

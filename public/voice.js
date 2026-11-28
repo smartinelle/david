@@ -204,6 +204,7 @@ async function streamingVoice(
   onState,
   player,
   onError,
+  onUserSpeech,
 ) {
   const grant = await fetch("/api/voice-token", {
     method: "POST",
@@ -288,6 +289,7 @@ async function streamingVoice(
           speaking = false;
           onState("listen");
         }
+        if (words.length === 1) onUserSpeech?.();
       }
       if (
         mode === "listen" &&
@@ -330,9 +332,10 @@ async function streamingVoice(
 }
 
 // Build 3 owns the microphone and Gradium socket across screen lock.
-function nativeVoiceSession(bridge, { onState, onError, coach, sport, chatStartedAt, onSavedTurn }) {
+function nativeVoiceSession(bridge, { onState, onError, coach, sport, chatStartedAt, onSavedTurn, onUserSpeech }) {
   window.addEventListener("david-voice", ({ detail }) => {
     if (detail.type === "state") onState(detail.state);
+    if (detail.type === "speech") onUserSpeech?.();
     if (detail.type === "error") onError(detail.message);
     if (detail.type === "turn") {
       onSavedTurn(detail.message, detail.answer, detail.id);
@@ -349,7 +352,7 @@ function nativeVoiceSession(bridge, { onState, onError, coach, sport, chatStarte
 }
 
 // Record one utterance at a time. Pause the microphone while the coach speaks via Gradium TTS.
-function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
+function voiceSession({ onTurn, onState, onError, onAmplitude, onUserSpeech, player } = {}) {
   const voicePlayer = player || createVoicePlayer({ onAmplitude, onError });
   let current = null;
 
@@ -423,6 +426,7 @@ function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
             stop();
             onError?.(msg);
           },
+          onUserSpeech,
         );
         return;
       }
@@ -524,7 +528,10 @@ function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
           const rms = Math.sqrt(sumSq / waveform.length);
           emitAmp(Math.min(1, rms * 6.5));
           const now = performance.now();
-          if (rms > 0.019) lastSpeech = now;
+          if (rms > 0.019) {
+            if (!lastSpeech) onUserSpeech?.();
+            lastSpeech = now;
+          }
           if (
             (lastSpeech && now - lastSpeech > 850) ||
             now - startTime > 18000

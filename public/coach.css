@@ -733,6 +733,16 @@ button:disabled {
 }
 
 .corner-coach:has(#conversation-motion:not([hidden])) #corner-figure { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .coach-identity[data-motion="warmup"] #corner-figure {
+    transform-origin: 50% 92%;
+    animation: mei-breathe 6s ease-in-out infinite;
+  }
+  @keyframes mei-breathe {
+    0%, 100% { transform: scaleY(1); }
+    50% { transform: scaleY(1.006); }
+  }
+}
 .corner-coach #conversation-motion { object-fit: fill; transform: none; }
 .corner-coach video {
   z-index: 2;

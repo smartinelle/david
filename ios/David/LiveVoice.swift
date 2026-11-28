@@ -166,6 +166,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
         case "text":
             guard let text = msg["text"] as? String, !text.isEmpty, state == "listen" || listeningDuringPlayback else { return }
             if listeningDuringPlayback { player?.stop(); player = nil; setState("listen") }
+            if words.isEmpty { emit(["type":"speech"]) }
             words.append(text)
         case "step":
             guard state == "listen", !words.isEmpty, !awaitingFlush, let vad = msg["vad"] as? [[String: Any]],
