@@ -251,7 +251,7 @@
   const displayedTurns = new Set();
   const voiceOptions = {
     coach: () => currentCoach().id,
-    sport: () => $("sport").value,
+    sport: () => workout?.sport || "run",
     chatStartedAt: () => chatStartedAt,
     onSavedTurn: showSavedTurn,
     player,
@@ -441,7 +441,6 @@
       previewLocation();
       records.render();
     }
-    if (tab === "history") $("history-feed").scrollTop = $("history-feed").scrollHeight;
   }
 
   // =========================================================================
@@ -1002,17 +1001,26 @@
     });
   }
 
+  function showHistory(conversation) {
+    $("history-workouts").setAttribute("aria-pressed", String(!conversation));
+    $("history-conversation").setAttribute("aria-pressed", String(conversation));
+    $("workout-history").hidden = conversation;
+    const panel = $("conversation-history");
+    panel.hidden = !conversation;
+    if (conversation) panel.scrollTop = panel.scrollHeight;
+  }
+
   function addHistory(text, speaker, isUser = false) {
     const entry = document.createElement("p");
     entry.className = isUser ? "history-user" : "history-coach";
     const name = document.createElement("strong");
     name.textContent = speaker;
     entry.append(name, document.createTextNode(text));
-    const feed = $("history-feed");
-    const following = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 30;
-    feed.append(entry);
+    const panel = $("conversation-history");
+    const following = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 30;
+    $("history-feed").append(entry);
     $("history-empty").hidden = true;
-    if (!$("history-panel").hidden && following) feed.scrollTop = feed.scrollHeight;
+    if (!$("history-panel").hidden && !panel.hidden && following) panel.scrollTop = panel.scrollHeight;
   }
 
   function appendUserBubble(text) {
@@ -1179,7 +1187,7 @@
           ...input,
           coach: coach.id,
           deferIllustration: true,
-          selectedSport: $("sport").value,
+          selectedSport: workout?.sport || "run",
           live: records.liveReadings(),
           chatStartedAt,
           turnId: crypto.randomUUID(),
@@ -1371,7 +1379,12 @@
     }
   };
 
-  $("history-open").onclick = () => showTab("history");
+  $("history-open").onclick = () => {
+    showTab("history");
+    showHistory(!$("conversation-history").hidden);
+  };
+  $("history-workouts").onclick = () => showHistory(false);
+  $("history-conversation").onclick = () => showHistory(true);
 
   $("btn-home").onclick = () => {
     showView("home");
@@ -1626,7 +1639,7 @@
     } catch (error) { $("library-context").textContent = error.message; }
     finally { delete library.dataset.busy; }
   }
-  $("map-theme").onclick = $("scene-open").onclick = $("profile-scenes").onclick = openSceneLibrary;
+  $("scene-open").onclick = $("profile-scenes").onclick = openSceneLibrary;
   $("scene-options").onclick = event => {
     const card = event.target.closest("button[data-scene]");
     if (card) chooseLibraryScene(card.dataset.scene);
@@ -1672,11 +1685,42 @@
     $("scene-phase").textContent = label;
   }
 
+  const workoutDate = new Intl.DateTimeFormat(undefined, {dateStyle: "medium"});
+  let renderedWorkoutHistory;
+  function renderWorkoutHistory(entries = []) {
+    if (entries === renderedWorkoutHistory) return;
+    renderedWorkoutHistory = entries;
+    const rows = entries.map(entry => {
+      const row = document.createElement("li");
+      const header = document.createElement("div");
+      header.className = "workout-history-name";
+      const title = document.createElement("strong");
+      title.textContent = entry.sport === "ride" ? "Ride" : "Run";
+      const date = document.createElement("time");
+      const started = new Date(entry.started);
+      date.dateTime = started.toISOString();
+      date.textContent = workoutDate.format(started);
+      header.append(title, date);
+      const details = document.createElement("span");
+      details.className = "workout-history-meta";
+      const duration = clock(entry.elapsedSeconds);
+      details.textContent = entry.distanceM == null
+        ? duration
+        : (entry.distanceM / 1000).toFixed(2) + " km · " + duration;
+      row.append(header, details);
+      return row;
+    });
+    $("workout-history-list").replaceChildren(...rows);
+    $("workout-history-empty").textContent = "Your finished workouts will appear here.";
+    $("workout-history-empty").hidden = rows.length > 0;
+  }
+
   function renderRecorded(data, sensor) {
     if (!data) return;
     window.davidGradiumReady = data.gradium;
     const w = data.workout;
     workout = w && w.status !== "finished" ? w : null;
+    renderWorkoutHistory(data.workoutHistory);
     renderWorkoutScene(workout);
     const scene = workout?.scene;
     $("track-map").dataset.scene = scene?.id || "";
@@ -1704,12 +1748,10 @@
     profileStatus.classList.toggle("conn-live", connected);
     profileStatus.textContent = connected ? (liveHr ? liveHr + " bpm" : "Connected") : "Connect ›";
     plannedRoute = sensor.route;
-    if (workout) $("sport").value = w.sport;
-    const ride = $("sport").value === "ride";
+    const ride = workout?.sport === "ride";
     const sportName = ride ? "ride" : "run";
     const paused = workout?.status === "paused";
     $("map-title").textContent = workout ? (ride ? "Your ride" : "Your run") : "Ready to " + sportName;
-    $("sport").hidden = Boolean(workout);
     $("run-state").hidden = !workout;
     $("run-state").textContent = paused ? "Paused" : "Recording";
     $("open-map").hidden = !sensor.native;
@@ -1832,11 +1874,7 @@
   }
   const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
   window.addEventListener("resize", () => records.render());
-  $("sport").onchange = () => {
-    records.setRoute([]);
-    records.render();
-  };
-  $("map-start").onclick = () => records.action("start", $("sport").value);
+  $("map-start").onclick = () => records.action("start", "run");
   $("pause").onclick = () =>
     records.action(workout?.status === "paused" ? "resume" : "pause");
   $("finish").onclick = async () => {
@@ -1850,7 +1888,7 @@
     records.post("map", {
       track: workout?.track || [],
       route: plannedRoute,
-      sport: $("sport").value,
+      sport: workout?.sport || "run",
     });
   setInterval(() => {
     if (workout) {
@@ -1867,5 +1905,8 @@
   updatePlanCopy();
   syncControls();
   loadCoaches();
-  records.refresh().catch((e) => showError(e.message));
+  records.refresh().catch((e) => {
+    if (!records.data) $("workout-history-empty").textContent = "Couldn’t load workout history.";
+    showError(e.message);
+  });
 })();

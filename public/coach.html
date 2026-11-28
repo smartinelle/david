@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=15" />
+    <link rel="stylesheet" href="coach.css?v=16" />
   </head>
   <body>
     <main class="app-frame">
@@ -164,16 +164,16 @@
           </div>
           <!-- CHAT TAB -->
           <section id="chat" class="screen chat-screen" aria-label="Chat">
-            <div id="session-metrics" hidden>
-              <p class="session-pace"><strong id="session-pace"></strong> <small id="session-unit"></small></p>
-              <span id="session-distance"></span> · <span id="session-elapsed"></span>
-            </div>
-            <figure id="workout-scene" hidden>
-              <figcaption><strong id="scene-title"></strong><span id="scene-phase"></span></figcaption>
-              <button type="button" id="scene-open" aria-label="Change workout visual" aria-haspopup="dialog">
+            <div class="coach-session-head">
+              <div id="session-metrics" hidden>
+                <p class="session-pace"><strong id="session-pace"></strong> <small id="session-unit"></small></p>
+                <span id="session-distance"></span> · <span id="session-elapsed"></span>
+              </div>
+              <button type="button" class="icon-btn" id="scene-open" aria-label="Choose workout theme" aria-haspopup="dialog">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
               </button>
-            </figure>
+            </div>
+            <div id="workout-scene" hidden><strong id="scene-title"></strong><span id="scene-phase"></span></div>
             <div id="critical-graph"></div>
             <div id="summary" class="end-summary" hidden></div>
             <div id="messages" class="messages" aria-live="polite">
@@ -238,13 +238,6 @@
           <section id="map" class="screen map-screen" aria-label="Map" hidden>
             <div class="map-head">
               <h2 id="map-title">Ready to run</h2>
-              <button type="button" class="icon-btn" id="map-theme" aria-label="Choose workout theme" aria-haspopup="dialog">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
-              </button>
-              <select id="sport" aria-label="Workout activity">
-                <option value="run">Run</option><option value="ride">Ride</option>
-              </select>
-
             </div>
             <div class="route-preview">
               <div class="map-img" id="track-map" hidden>
@@ -277,9 +270,19 @@
           </section>
 
           <section id="history-panel" class="screen history-panel" aria-labelledby="history-title" hidden>
-            <h2 id="history-title">Conversation</h2>
-            <div id="history-feed" tabindex="0" aria-label="Recent conversation"></div>
-            <p id="history-empty">Your messages will appear here.</p>
+            <h2 id="history-title">History</h2>
+            <div class="history-switch" role="group" aria-label="History view">
+              <button type="button" id="history-workouts" aria-controls="workout-history" aria-pressed="true">Workouts</button>
+              <button type="button" id="history-conversation" aria-controls="conversation-history" aria-pressed="false">Conversation</button>
+            </div>
+            <div id="workout-history" class="history-content" tabindex="0" role="region" aria-label="Workout history">
+              <ul id="workout-history-list" aria-label="Recent completed workouts"></ul>
+              <p id="workout-history-empty">Loading workouts…</p>
+            </div>
+            <div id="conversation-history" class="history-content" tabindex="0" role="region" aria-label="Recent conversation" hidden>
+              <div id="history-feed"></div>
+              <p id="history-empty">Your messages will appear here.</p>
+            </div>
           </section>
 
           <!-- BOTTOM TAB BAR -->
@@ -605,6 +608,6 @@
     <script src="track-map.js?v=7"></script>
     <script src="session-timeline.js?v=2"></script>
     <script src="coach-motion.js?v=1"></script>
-    <script src="coach.js?v=15"></script>
+    <script src="coach.js?v=16"></script>
   </body>
 </html>

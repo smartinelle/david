@@ -104,7 +104,7 @@ async function planFor(c, athlete) {
 }
 export async function stateFor(athlete, { forCoach = false } = {}) {
   await init();
-  const [turns, workouts, plan, days, preference] = await Promise.all([
+  const [turns, workouts, plan, days, preference, completed] = await Promise.all([
     pool.query(
       forCoach
         ? "SELECT at,message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
@@ -121,6 +121,11 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
       [athlete],
     ),
     pool.query("SELECT scene FROM david_next_scene WHERE athlete=$1", [athlete]),
+    forCoach ? null : pool.query(
+      `SELECT sport,started,elapsed_ms,distance_m FROM david_workouts
+       WHERE athlete=$1 AND status='finished' ORDER BY started DESC,id DESC LIMIT 30`,
+      [athlete],
+    ),
   ]);
   const w = workouts.rows[0];
   const points = w
@@ -153,6 +158,9 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
     plan,
     turns: turns.rows.reverse(),
     workout: w ? summarize(w, points) : null,
+    ...(!forCoach && {workoutHistory: completed.rows.map(({sport, started, elapsed_ms, distance_m}) => ({
+      sport, started, elapsedSeconds: Math.floor(elapsed_ms / 1000), distanceM: distance_m,
+    }))}),
     recent: workouts.rows.map(({ id, sport, started, status, elapsed_ms }) => ({
       id,
       sport,

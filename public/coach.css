@@ -855,8 +855,7 @@ button:disabled {
 #gps-status { padding: 10px 16px; margin: 0; text-align: center; font-size: 14px; color: var(--color-ink-secondary); }
 #track-map:not([hidden]) + #gps-status { position: absolute; top: 6px; left: 8px; background: var(--color-canvas); border-radius: 12px; }
 .route-tools { display: flex; justify-content: space-between; align-items: center; color: var(--color-ink-secondary); font-size: 14px; }
-.map-link, #sport { min-height: 44px; padding: 6px 12px; background: var(--color-surface); border-radius: 18px; font: inherit; color: var(--color-ink); }
-#sport { border: 0; font-size: 16px; }
+.map-link { min-height: 44px; padding: 6px 12px; background: var(--color-surface); border-radius: 18px; font: inherit; color: var(--color-ink); }
 .map-screen .big { font-size: clamp(52px, 15vw, 76px); }
 .map-screen .run-actions { margin-top: auto; padding-top: 12px; }
 .run-actions button { flex: 1; min-height: 48px; }
@@ -1670,14 +1669,22 @@ button:disabled {
 #map-coach .corner-coach img { object-fit: contain; }
 .map-screen .run-actions { margin-top: 0; }
 .history-panel { display: flex; flex-direction: column; padding: 8px 20px 0; }
-.history-panel h2 { margin: 8px 0 18px; font-size: 22px; }
-.history-panel #history-feed { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.history-panel #history-empty { color: var(--color-ink-secondary); }
+.history-panel h2 { margin: 8px 0 14px; font-size: 22px; }
+.history-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 16px; background: var(--color-surface); }
+.history-switch button { min-height: 44px; border-radius: 12px; background: transparent; color: var(--color-ink-secondary); font-size: 14px; }
+.history-switch button[aria-pressed="true"] { background: var(--color-surface-elevated); color: var(--color-ink); font-weight: 650; }
+.history-content { margin-top: 16px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.history-content > p { color: var(--color-ink-secondary); }
+#workout-history-list { list-style: none; margin: 0; padding: 0; }
+#workout-history-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; padding: 12px 0; border-bottom: 1px solid var(--color-border); }
+.workout-history-name { display: grid; gap: 4px; }
+.workout-history-meta, .workout-history-name time { color: var(--color-ink-secondary); font-size: 14px; }
+.workout-history-meta { font-variant-numeric: tabular-nums; }
 
+.coach-session-head { display: flex; align-items: flex-start; gap: 12px; flex: none; }
 #workout-scene {
   display: flex; align-items: center; gap: 12px; margin: 0; flex: none;
 }
-#workout-scene figcaption { display: flex; align-items: baseline; gap: 8px; }
 #scene-title { font-size: 14px; }
 #scene-phase { font-size: 12px; color: var(--color-ink-secondary); font-variant-numeric: tabular-nums; }
 #scene-open { margin-left: auto; height: 44px; width: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--color-surface); }
@@ -1710,7 +1717,6 @@ button:disabled {
   object-fit: contain; object-position: center; transform: none; transition: none;
 }
 [data-coach-motion]:has(> .coach-gesture) > img:not(.coach-gesture) { visibility: hidden; }
-#map-theme { margin-left: auto; order: 2; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; background: var(--color-surface); }
 #map-coach .coach-identity, #map-coach .corner-coach { width: 48px; height: 64px; }
 #scene-options button { position: relative; }
 #scene-options button[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 7px; right: 7px; background: var(--color-ink); color: white; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; }

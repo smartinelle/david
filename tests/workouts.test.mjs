@@ -30,6 +30,7 @@ test(
     const first = await stateFor(a);
     assert.equal(first.turns.length, 1);
     assert.equal(first.workout.plan.minutes, 20);
+    assert.deepEqual(first.workoutHistory, []);
     const t = first.workout.started;
     const points = [0, 1].map((i) => ({
       id: randomUUID(),
@@ -86,6 +87,14 @@ test(
     const synced = await stateFor(a);
     assert.ok(synced.workout.distanceM >= 10);
     assert.equal(synced.weekly.at(-1).km, 0.01);
+    await changeWorkout(a, { action: "start", id: randomUUID(), sport: "run" });
+    assert.deepEqual((await stateFor(a)).workoutHistory, [{
+      sport: "ride",
+      started: new Date(t),
+      elapsedSeconds: Math.floor(synced.workout.elapsedMs / 1000),
+      distanceM: synced.workout.distanceM,
+    }]);
+    assert.deepEqual((await stateFor(b)).workoutHistory, []);
   },
 );
 
