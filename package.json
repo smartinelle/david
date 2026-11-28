@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node dev.mjs"
+    "dev": "node dev.mjs",
+    "phone": "node dev.mjs --phone",
+    "phone:prepare": "node scripts/prepare-phone.mjs"
   }
 }

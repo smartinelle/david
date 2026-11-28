@@ -470,3 +470,12 @@ article {
 .sheet {
   overflow-y: auto;
 }
+
+#coach-error:empty {
+  display: none;
+}
+#coach-error {
+  color: #973d22;
+  font-size: 14px;
+  margin: 6px 0;
+}

@@ -1,0 +1,110 @@
+import SwiftUI
+import WebKit
+import CryptoKit
+
+@main
+struct DavidApp: App {
+    var body: some Scene {
+        WindowGroup { CoachView().ignoresSafeArea(.keyboard) }
+    }
+}
+
+struct CoachView: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> CoachController { CoachController() }
+    func updateUIViewController(_ controller: CoachController, context: Context) {}
+}
+
+final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+    private var web: WKWebView!
+    private let retry = UIButton(type: .system)
+    private var backend: URL?
+    private var pin = ""
+    private var pairing = ""
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        let config = WKWebViewConfiguration()
+        config.allowsInlineMediaPlayback = true
+        config.mediaTypesRequiringUserActionForPlayback = []
+        web = WKWebView(frame: .zero, configuration: config)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(web)
+        NSLayoutConstraint.activate([
+            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            web.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+        retry.setTitle("Reconnect to David on your Mac", for: .normal)
+        retry.addTarget(self, action: #selector(connect), for: .touchUpInside)
+        retry.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(retry)
+        NSLayoutConstraint.activate([
+            retry.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            retry.centerYAnchor.constraint(equalTo: view.centerYAnchor)
+        ])
+        if let path = Bundle.main.url(forResource: "DevConfig", withExtension: "plist"),
+           let data = try? Data(contentsOf: path),
+           let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] {
+            backend = URL(string: values["backend"] ?? "")
+            pin = values["certificateSHA256"] ?? ""
+            pairing = values["pairing"] ?? ""
+        }
+        connect()
+    }
+
+    @objc private func connect() {
+        guard let url = backend, url.scheme == "https", !pairing.isEmpty else {
+            retry.setTitle("Prepare the phone build on your Mac.", for: .normal)
+            return
+        }
+        retry.isHidden = true
+        var request = URLRequest(url: url)
+        request.setValue("Bearer " + pairing, forHTTPHeaderField: "Authorization")
+        web.load(request)
+    }
+
+    private func isBackend(_ url: URL?) -> Bool {
+        guard let url, let backend else { return false }
+        return url.scheme == "https" && url.host == backend.host && url.port == backend.port
+    }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        decisionHandler(isBackend(action.request.url) ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              space.host == backend?.host, space.port == backend?.port,
+              let trust = space.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let leaf = chain.first else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let digest = SHA256.hash(data: SecCertificateCopyData(leaf) as Data)
+        let matches = digest.map { String(format: "%02x", $0) }.joined() == pin
+        completionHandler(matches ? .useCredential : .cancelAuthenticationChallenge,
+                          matches ? URLCredential(trust: trust) : nil)
+    }
+
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        let local = origin.protocol == "https" && origin.host == backend?.host && origin.port == backend?.port
+        decisionHandler(local && frame.isMainFrame && type == .microphone ? .prompt : .deny)
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { retry.isHidden = false }
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { retry.isHidden = false }
+    }
+}

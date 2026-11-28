@@ -11,13 +11,13 @@
         <span><b>●</b> Watch</span
         ><span
           >♥ <span id="bpm" style="border: 0; padding: 0">68</span> bpm</span
-        ><span>Strava</span><small class="demo">Demo</small>
+        ><span>Strava</span><small class="demo">Sample workout</small>
       </div>
       <div class="identity">
         <button
           class="orb"
           id="orb"
-          aria-label="Start voice preview"
+          aria-label="Start voice session"
           aria-pressed="false"
         >
           <img id="portrait" alt="" /></button
@@ -27,8 +27,8 @@
       </div>
       <section id="chat" class="screen" aria-label="Chat">
         <p class="dialogue">How do your legs feel?</p>
-        <p class="answer">A little heavy.</p>
-        <p class="reply" id="cue"></p>
+
+        <p id="cue" hidden></p>
         <figure class="chart">
           <figcaption>Distance this week · 24 km</figcaption>
           <svg
@@ -70,6 +70,7 @@
           <button id="start" class="action">Start run</button>
         </div>
       </section>
+      <p id="coach-error" role="alert"></p>
       <form class="composer" id="composer">
         <input
           id="message"
@@ -112,5 +113,6 @@
     </header>
     <div class="roster" id="roster"></div>
   </dialog>
+  <script src="voice.js"></script>
   <script src="coach.js"></script>
 </html>

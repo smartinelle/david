@@ -38,21 +38,24 @@ const coaches = [
 const $ = (id) => document.getElementById(id);
 const orb = $("orb"),
   sheet = $("sheet");
-let selected = 0,
-  active = false,
-  timers = [];
-function end() {
-  timers.forEach(clearTimeout);
-  timers = [];
-  active = false;
-  orb.classList.remove("reply");
-  orb.setAttribute("aria-pressed", "false");
-  orb.setAttribute("aria-label", "Start voice preview");
-  $("status").textContent = "Voice off";
+let selected = 0;
+let active = false;
+let sending = false;
+let history = [];
+let recap = null;
+function showError(message) {
+  $("coach-error").textContent = message;
+}
+function syncControls() {
+  $("composer").querySelector("button").disabled = sending || active;
+  $("message").disabled = active;
+  orb.disabled = sending && !active;
+  $("picker").disabled = active || sending;
 }
 function select(i, preview) {
   clearReaction();
   selected = i;
+  showError("");
   const c = coaches[i];
   $("name").textContent = c.name;
   $("picker").setAttribute("aria-label", "Change coach, " + c.name);
@@ -90,25 +93,30 @@ $("picker").onclick = () => {
   $("roster").children[selected].focus();
 };
 $("close").onclick = () => sheet.close();
+const voice = voiceSession({
+  onTurn: sendTurn,
+  onError: showError,
+  onState(state) {
+    active = state !== "off";
+    orb.setAttribute("aria-pressed", String(active));
+    orb.setAttribute(
+      "aria-label",
+      active ? "End voice session" : "Start voice session",
+    );
+    orb.classList.toggle("reply", state === "reply");
+    $("status").textContent = {
+      off: "Voice off",
+      connecting: "Connecting microphone",
+      listen: "Your turn",
+      reply: "Coach responding",
+    }[state];
+    syncControls();
+  },
+});
 orb.onclick = () => {
-  if (active) {
-    end();
-    return;
-  }
-  active = true;
-  orb.setAttribute("aria-pressed", "true");
-  orb.setAttribute("aria-label", "End voice preview");
-  $("status").textContent = "Voice on";
-  timers = [
-    setTimeout(() => {
-      orb.classList.add("reply");
-      $("status").textContent = "Coach responding";
-    }, 1800),
-    setTimeout(() => {
-      orb.classList.remove("reply");
-      $("status").textContent = "Ready for your turn";
-    }, 4000),
-  ];
+  showError("");
+  if (active) voice.stop();
+  else if (!sending) voice.start();
 };
 let minutes = 30;
 let workout = null;
@@ -130,43 +138,71 @@ function appendMessage(text, style) {
   line.textContent = text;
   $("messages").append(line);
 }
-$("composer").onsubmit = (event) => {
-  event.preventDefault();
-  const text = $("message").value.trim();
-  if (!text) return;
-  appendMessage(text, "answer");
-  const duration = text.match(/\b(\d{1,3})\s*(?:min(?:ute)?s?|m)\b/i);
-  let reply;
-  if (duration && !workout) {
-    minutes = Math.max(1, Math.min(180, Number(duration[1])));
-    $("minutes").textContent = minutes + " min · Canal loop";
-    reply =
-      [
-        "We’ll keep it easy for ",
-        "Let’s go for ",
-        "Easy effort for ",
-        "I’ve adjusted the plan to ",
-        "Let’s run easy for ",
-      ][selected] +
-      minutes +
-      " minutes.";
-  } else if (workout) {
-    reply =
-      "You’re " +
-      $("elapsed").textContent +
-      " into the demo run. " +
-      (workout.paused
-        ? "Take your time on the break."
-        : "Stay relaxed through the next bend.");
-  } else if (/pace|speed/i.test(text)) {
-    reply =
-      "The sample route is set for 5:45 per kilometer. Keep the effort conversational.";
-  } else {
-    reply = coaches[selected].cue + " How many minutes do you have?";
+async function sendTurn(input, signal) {
+  if (sending) throw new Error("Wait for the current turn to finish.");
+  sending = true;
+  syncControls();
+  showError("");
+  try {
+    const snapshot = {
+      source: "simulated",
+      phase: workout
+        ? workout.paused
+          ? "paused"
+          : "running"
+        : recap
+          ? "debrief"
+          : "planning",
+      planMinutes: minutes,
+      elapsedSeconds: seconds(),
+      paceSecondsPerKm: 345,
+      sampleHeartRate: Number($("bpm").textContent),
+      lastRun: recap,
+    };
+    const response = await fetch("/api/turn", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...input,
+        coach: coaches[selected].name,
+        history,
+        workout: snapshot,
+      }),
+      signal,
+    });
+    const turn = await response.json();
+    if (!response.ok)
+      throw new Error(turn.error || "Could not reach the coach.");
+    const message = input.text || turn.transcript || "(Voice message)";
+    appendMessage(message, "answer");
+    appendMessage(turn.reply, "reply");
+    history = [
+      ...history,
+      { role: "user", text: message },
+      { role: "model", text: turn.reply },
+    ].slice(-12);
+    if (turn.planMinutes && !workout) {
+      minutes = turn.planMinutes;
+      $("minutes").textContent = minutes + " min · Canal loop";
+    }
+    $("chat").scrollTop = $("chat").scrollHeight;
+    return turn.reply;
+  } finally {
+    sending = false;
+    syncControls();
   }
-  appendMessage(reply, "reply");
-  $("message").value = "";
-  $("chat").scrollTop = $("chat").scrollHeight;
+}
+$("composer").onsubmit = async (event) => {
+  event.preventDefault();
+  const field = $("message");
+  const text = field.value.trim();
+  if (!text || sending || active) return;
+  try {
+    await sendTurn({ text });
+    if (field.value.trim() === text) field.value = "";
+  } catch (error) {
+    showError(error.message || "The coach is offline. Try again.");
+  }
 };
 function seconds() {
   if (!workout) return 0;
@@ -226,6 +262,7 @@ $("finish").onclick = () => {
     "Canal loop · " + clock(s) + " · " + (s / 345).toFixed(2) + " km";
   $("summary").replaceChildren(title, details);
   $("summary").hidden = false;
+  recap = { elapsedSeconds: s, distanceKm: Number((s / 345).toFixed(2)) };
   workout = null;
   refreshRun();
   showPage("chat");
@@ -253,4 +290,4 @@ function celebrateRun() {
   celebration.play().catch(clearReaction);
 }
 celebration.onended = clearReaction;
-select(0, false);
+select(4, false);
