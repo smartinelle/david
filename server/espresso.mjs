@@ -575,6 +575,7 @@ ${gridLines}
  * falling back to a clean deterministic SVG only on remote API failure.
  */
 export async function generateEspressoSvg({
+  measuredPrompt,
   question = "",
   title = "Heart Rate vs Normal",
   prompt = "",
@@ -586,7 +587,7 @@ export async function generateEspressoSvg({
   summaryStats = {},
 } = {}) {
   const startedAt = Date.now();
-  const espressoPrompt = buildEspressoPrompt({
+  const espressoPrompt = measuredPrompt || buildEspressoPrompt({
     title,
     prompt,
     metric,
@@ -637,7 +638,7 @@ export async function generateEspressoSvg({
   return {
     title,
     metric,
-    svg: buildFallbackSvg({
+    svg: measuredPrompt ? "" : buildFallbackSvg({
       title,
       metric,
       liveSeries,

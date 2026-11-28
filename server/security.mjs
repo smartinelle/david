@@ -3,12 +3,12 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
 const PAGE_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss://api.gradium.ai; font-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 
 const PERMISSIONS_POLICY =
-  "microphone=(self), camera=(), geolocation=(), payment=(), usb=()";
+  "microphone=(self), camera=(), geolocation=(self), payment=(), usb=()";
 
 export const RATE_LIMITS = Object.freeze({
   turn: { maxConcurrent: 4, maxRequests: 20, windowMs: 60_000 },

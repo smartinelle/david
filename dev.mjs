@@ -3,6 +3,8 @@ import { createServer as createSecureServer } from "node:https";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {stateFor,changeWorkout,athleteId} from "./server/workouts.mjs";
+import {createGradiumToken} from "./server/gradium.mjs";
 import { CoachError, coachTurn } from "./server/coach.mjs";
 import { createCustomCoach, listCoaches } from "./server/coaches.mjs";
 import { listVoiceStyles, resolveVoice, synthesizeSpeech } from "./server/gradium.mjs";
@@ -12,13 +14,6 @@ import {
   isSameOriginRequest,
   timingSafeEqualStrings,
 } from "./server/security.mjs";
-import {
-  buildComparisonContext,
-  normalizeSessionId,
-  recordTelemetry,
-  resetSession,
-} from "./server/telemetry.mjs";
-
 const root = new URL("./", import.meta.url);
 try {
   process.loadEnvFile(fileURLToPath(new URL(".env", root)));
@@ -204,41 +199,15 @@ async function handle(request, response) {
       }
     }
 
-    if (rawPathname === "/api/telemetry") {
-      if (!checkSameOrigin(request)) {
-        return json(response, 403, { error: "Origin mismatch." });
-      }
-      const limit = enforceLimit(request, response, "telemetry");
-      if (!limit.ok) {
-        return json(response, limit.status, { error: limit.error });
-      }
-      try {
-        if (request.method === "GET") {
-          const sessionId = normalizeSessionId(
-            reqUrl.searchParams.get("sessionId"),
-            { strict: true },
-          );
-          const ctx = await buildComparisonContext({ sessionId });
-          return json(response, 200, ctx);
-        }
-        if (request.method !== "POST") {
-          return json(response, 405, { error: "Use GET or POST." });
-        }
-        const input = await readJsonBody(request, 100_000);
-        const sessionId = normalizeSessionId(input.sessionId, { strict: true });
-        if (input.reset) {
-          resetSession(sessionId);
-          const ctx = await buildComparisonContext({ sessionId });
-          return json(response, 200, { reset: true, ...ctx });
-        }
-        const point = recordTelemetry({ ...input, sessionId });
-        const ctx = await buildComparisonContext({ sessionId });
-        return json(response, 200, { point, ...ctx });
-      } finally {
-        limit.release();
-      }
+    const owner=athleteId(phone?token:"localhost");
+    if (rawPathname==="/api/workout") {
+      if(!checkSameOrigin(request)) return json(response,403,{error:"Origin mismatch."});
+      if(request.method==="GET")return json(response,200,await stateFor(owner));
+      if(request.method!=="POST")return json(response,405,{error:"Use GET or POST."});
+      await changeWorkout(owner,await readJsonBody(request,100000));
+      return json(response,200,{saved:true});
     }
-
+    if(rawPathname==="/api/voice-token" && request.method==="POST" && checkSameOrigin(request)) return json(response,200,await createGradiumToken());
     if (rawPathname === "/api/tts") {
       if (request.method !== "POST") {
         return json(response, 405, { error: "Use POST." });
@@ -286,7 +255,7 @@ async function handle(request, response) {
       }
       try {
         const input = await readJsonBody(request, 4_100_000);
-        return json(response, 200, await coachTurn(input));
+        return json(response, 200, await coachTurn(input,owner));
       } finally {
         limit.release();
       }

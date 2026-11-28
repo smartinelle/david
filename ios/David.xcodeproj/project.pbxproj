@@ -1,8 +1,12 @@
 // !$*UTF8*$!
 { archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+AA0000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutSensors.swift; sourceTree = "<group>"; };
+AA0000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteView.swift; sourceTree = "<group>"; };
+AA0000000000000000000003 = {isa = PBXBuildFile; fileRef = AA0000000000000000000001; };
+AA0000000000000000000004 = {isa = PBXBuildFile; fileRef = AA0000000000000000000002; };
 000000000000000000000001 = {isa = PBXProject; buildConfigurationList = 00000000000000000000000B; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000004; targets = (000000000000000000000005,); };
 000000000000000000000002 = {isa = PBXGroup; children = (000000000000000000000003, 000000000000000000000004,); sourceTree = "<group>"; };
-000000000000000000000003 = {isa = PBXGroup; children = (000000000000000000000006, 000000000000000000000007, 000000000000000000000013,); path = David; sourceTree = "<group>"; };
+000000000000000000000003 = {isa = PBXGroup; children = (AA0000000000000000000001, AA0000000000000000000002, 000000000000000000000006, 000000000000000000000007, 000000000000000000000013,); path = David; sourceTree = "<group>"; };
 000000000000000000000004 = {isa = PBXGroup; children = (000000000000000000000008,); name = Products; sourceTree = "<group>"; };
 000000000000000000000013 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 000000000000000000000014 = {isa = PBXBuildFile; fileRef = 000000000000000000000013; };
@@ -10,7 +14,7 @@
 000000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DavidApp.swift; sourceTree = "<group>"; };
 000000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = DevConfig.plist; sourceTree = "<group>"; };
 000000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = David.app; sourceTree = BUILT_PRODUCTS_DIR; };
-000000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000011,); runOnlyForDeploymentPostprocessing = 0; };
+000000000000000000000009 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AA0000000000000000000003, AA0000000000000000000004, 000000000000000000000011,); runOnlyForDeploymentPostprocessing = 0; };
 00000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000012, 000000000000000000000014,); runOnlyForDeploymentPostprocessing = 0; };
 000000000000000000000011 = {isa = PBXBuildFile; fileRef = 000000000000000000000006; };
 000000000000000000000012 = {isa = PBXBuildFile; fileRef = 000000000000000000000007; };
@@ -23,24 +27,24 @@
     PRODUCT_NAME = David;
     PRODUCT_BUNDLE_IDENTIFIER = com.smartinelle.david.runcoach;
     TARGETED_DEVICE_FAMILY = 1;
-    GENERATE_INFOPLIST_FILE = YES;
+    GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = David/WorkoutInfo.plist;
     INFOPLIST_KEY_UILaunchScreen_Generation = YES;
     INFOPLIST_KEY_NSLocalNetworkUsageDescription = "David connects to the coach backend on your Mac during development.";
     INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk hands-free with your running coach. Spoken turns are sent to Gemini through your Mac.";
     INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-    CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1;
+    CURRENT_PROJECT_VERSION = 2; MARKETING_VERSION = 0.1;
     SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; CODE_SIGN_STYLE = Automatic;}; name = Debug; };
 000000000000000000000010 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0;
     ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
     PRODUCT_NAME = David;
     PRODUCT_BUNDLE_IDENTIFIER = com.smartinelle.david.runcoach;
     TARGETED_DEVICE_FAMILY = 1;
-    GENERATE_INFOPLIST_FILE = YES;
+    GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = David/WorkoutInfo.plist;
     INFOPLIST_KEY_UILaunchScreen_Generation = YES;
     EXCLUDED_SOURCE_FILE_NAMES = DevConfig.plist;
     INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
     INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk hands-free with your running coach. Spoken turns are sent to Gemini to generate a coaching reply.";
     INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
-    CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1;
+    CURRENT_PROJECT_VERSION = 2; MARKETING_VERSION = 0.1;
     CODE_SIGN_STYLE = Automatic;}; name = Release; };
 }; rootObject = 000000000000000000000001; }

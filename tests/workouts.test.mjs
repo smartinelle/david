@@ -1,0 +1,85 @@
+// Run against a dedicated test database using DAVID_TEST_DATABASE_URL.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+test(
+  "ride survives replay, pause, finish, and a second tester",
+  { skip: !process.env.DAVID_TEST_DATABASE_URL },
+  async () => {
+    process.env.DATABASE_URL = process.env.DAVID_TEST_DATABASE_URL;
+    const { stateFor, changeWorkout, athleteId, saveTurn } =
+      await import("../server/workouts.mjs");
+    const { rideChart } = await import("../server/ride-chart.mjs");
+    const a = athleteId(randomUUID()),
+      b = athleteId(randomUUID()),
+      id = randomUUID(),
+      segment = randomUUID();
+    await stateFor(a);
+    const turnId = randomUUID(),
+      answer = {
+        reply: "Five easy, ten steady, five easy.",
+        planMinutes: 20,
+        planSteps: ["5 easy", "10 steady", "5 easy"],
+      };
+    await saveTurn(a, turnId, "Set a twenty minute ride", answer, null);
+    await saveTurn(a, turnId, "Set a twenty minute ride", answer, null);
+    const start = { action: "start", id, sport: "ride" };
+    await changeWorkout(a, start);
+    await changeWorkout(a, start);
+    const first = await stateFor(a);
+    assert.equal(first.turns.length, 1);
+    assert.equal(first.workout.plan.minutes, 20);
+    const t = first.workout.started;
+    const points = [0, 1].map((i) => ({
+      id: randomUUID(),
+      segment,
+      at: t + i * 400,
+      hr: 144 + i * 2,
+      lat: 52.5 + i * 0.00004,
+      lon: 13.4,
+      speed: 7,
+      accuracy: 4,
+    }));
+    await changeWorkout(a, { id, action: "samples", points });
+    await changeWorkout(a, { id, action: "samples", points });
+    await assert.rejects(changeWorkout(b, { id, action: "samples", points }), {
+      status: 404,
+    });
+    await changeWorkout(a, {
+      id,
+      action: "pause",
+      expectedChanged: first.workout.changed,
+    });
+    const paused = (await stateFor(a)).workout;
+    await changeWorkout(a, {
+      id,
+      action: "resume",
+      expectedChanged: paused.changed,
+    });
+    const active = (await stateFor(a)).workout;
+    await changeWorkout(a, {
+      id,
+      action: "finish",
+      expectedChanged: active.changed,
+    });
+    await changeWorkout(a, {
+      id,
+      action: "finish",
+      expectedChanged: active.changed,
+    });
+    const result = await stateFor(a);
+    assert.equal(result.workout.status, "finished");
+    assert.equal(result.workout.hrCount, 2);
+    assert.equal(result.workout.avgHr, 145);
+    assert.ok(result.workout.distanceM >= 4);
+    assert.equal((await stateFor(b)).workout, null);
+    const chart = await rideChart(
+      "hr_comparison",
+      result.workout,
+      result.weekly,
+    );
+    assert.match(chart.subtitle, /144–146 bpm/);
+    assert.match(chart.svg, /<circle/);
+  },
+);

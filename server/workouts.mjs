@@ -1,0 +1,308 @@
+import pg from "pg";
+import { createHash } from "node:crypto";
+
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 3,
+  connectionTimeoutMillis: 7000,
+});
+let ready;
+const schema = `
+CREATE TABLE IF NOT EXISTS david_turns (
+  athlete text NOT NULL, id uuid NOT NULL, at timestamptz NOT NULL DEFAULT now(),
+  message text NOT NULL, answer jsonb NOT NULL, workout_id uuid, PRIMARY KEY (athlete,id)
+);
+CREATE INDEX IF NOT EXISTS david_turn_history ON david_turns(athlete,at DESC);
+CREATE TABLE IF NOT EXISTS david_workouts (
+  athlete text NOT NULL, id uuid NOT NULL, sport text NOT NULL,
+  started timestamptz NOT NULL DEFAULT now(), changed timestamptz NOT NULL DEFAULT now(),
+  status text NOT NULL DEFAULT 'active', elapsed_ms bigint NOT NULL DEFAULT 0,
+  distance_m int,plan jsonb, PRIMARY KEY(athlete,id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS david_active ON david_workouts(athlete) WHERE status <> 'finished';
+CREATE TABLE IF NOT EXISTS david_samples (
+  athlete text NOT NULL, workout uuid NOT NULL, id uuid NOT NULL, at timestamptz NOT NULL,
+  hr int, lat double precision, lon double precision, speed real, accuracy real,
+  segment text NOT NULL, PRIMARY KEY(athlete,workout,id),
+  FOREIGN KEY(athlete,workout) REFERENCES david_workouts(athlete,id)
+);
+CREATE INDEX IF NOT EXISTS david_track ON david_samples(athlete,workout,at);`;
+export const problem = (status, message) =>
+  Object.assign(new Error(message), { status });
+export function athleteId(code) {
+  return createHash("sha256")
+    .update("David athlete v1:" + code)
+    .digest("hex");
+}
+export function uuid(id) {
+  if (
+    typeof id !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  )
+    throw problem(400, "Invalid record ID.");
+  return id;
+}
+async function transaction(fn) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+async function init() {
+  if (!process.env.DATABASE_URL)
+    throw problem(503, "Workout storage is unavailable.");
+  ready ??= transaction(async (c) => {
+    await c.query("SELECT pg_advisory_xact_lock(19102611)");
+    await c.query(schema);
+  }).catch((err) => {
+    ready = null;
+    throw err;
+  });
+  await ready;
+}
+async function planFor(c, athlete) {
+  const { rows } = await c.query(
+    "SELECT answer FROM david_turns WHERE athlete=$1 AND (answer->>'planMinutes')::int > 0 ORDER BY at DESC LIMIT 1",
+    [athlete],
+  );
+  const a = rows[0]?.answer;
+  return a
+    ? { minutes: a.planMinutes, steps: a.planSteps || [], description: a.reply }
+    : null;
+}
+export async function stateFor(athlete) {
+  await init();
+  const [turns, workouts, plan, days] = await Promise.all([
+    pool.query(
+      "SELECT message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
+      [athlete],
+    ),
+    pool.query(
+      "SELECT * FROM david_workouts WHERE athlete=$1 ORDER BY started DESC LIMIT 8",
+      [athlete],
+    ),
+    planFor(pool, athlete),
+    pool.query(
+      "SELECT (started AT TIME ZONE 'UTC')::date::text AS day,sum(distance_m) AS meters FROM david_workouts WHERE athlete=$1 AND status='finished' AND started >= (current_date - 6) GROUP BY 1",
+      [athlete],
+    ),
+  ]);
+  const w = workouts.rows[0];
+  const points = w
+    ? (
+        await pool.query(
+          "SELECT at,hr,lat,lon,speed,accuracy,segment FROM david_samples WHERE athlete=$1 AND workout=$2 ORDER BY at,id",
+          [athlete, w.id],
+        )
+      ).rows
+    : [];
+  const weekly = Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(Date.now() - (6 - i) * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    return {
+      day,
+      km: Number(
+        (
+          Number(days.rows.find((r) => r.day === day)?.meters || 0) / 1000
+        ).toFixed(2),
+      ),
+    };
+  });
+  return {
+    owner: athlete,
+    weekly,
+    plan,
+    turns: turns.rows.reverse(),
+    workout: w ? summarize(w, points) : null,
+    recent: workouts.rows.map(({ id, sport, started, status, elapsed_ms }) => ({
+      id,
+      sport,
+      started,
+      status,
+      elapsedSeconds: Math.floor(elapsed_ms / 1000),
+    })),
+    gradium: Boolean(process.env.GRADIUM_API_KEY),
+  };
+}
+function meters(a, b) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) *
+      Math.cos(b.lat * rad) *
+      Math.sin(((b.lon - a.lon) * rad) / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+}
+function summarize(w, points) {
+  let distance = 0,
+    last = null,
+    hrTotal = 0,
+    hrCount = 0,
+    peakHr = null,
+    latestHr = null;
+  const hr = [],
+    speed = [],
+    track = [];
+  for (const p of points) {
+    const t = p.at.getTime();
+    if (p.hr !== null) {
+      hr.push([t, p.hr]);
+      hrTotal += p.hr;
+      hrCount++;
+      peakHr = Math.max(peakHr || 0, p.hr);
+      latestHr = { at: t, value: p.hr };
+    }
+    if (p.lat === null) continue;
+    if (last && last.segment === p.segment) {
+      const dt = (t - last.at.getTime()) / 1000,
+        d = meters(last, p);
+      if (dt > 0 && dt <= 90 && d / dt < 35 && d > 2) distance += d;
+    }
+    last = p;
+    track.push([p.lat, p.lon]);
+    if (p.speed !== null) speed.push([t, p.speed]);
+  }
+  return {
+    id: w.id,
+    sport: w.sport,
+    status: w.status,
+    started: w.started.getTime(),
+    changed: w.changed.getTime(),
+    elapsedMs: Number(w.elapsed_ms),
+    plan: w.plan,
+    distanceM: Math.round(distance),
+    avgHr: hrCount ? Math.round(hrTotal / hrCount) : null,
+    peakHr,
+    latestHr,
+    hrCount,
+    hr: thin(hr, 240),
+    speed: thin(speed, 240),
+    track: thin(track, 400),
+  };
+}
+export function thin(points, count) {
+  return points.length <= count
+    ? points
+    : Array.from(
+        { length: count },
+        (_, i) => points[Math.round((i * (points.length - 1)) / (count - 1))],
+      );
+}
+function validatedPoint(p) {
+  if (!p || typeof p !== "object") throw problem(400, "Invalid sample.");
+  const num = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
+  const fix =
+    num(p.lat, -90, 90) && num(p.lon, -180, 180) && num(p.accuracy, 0, 65);
+  const hr = Number.isInteger(p.hr) && num(p.hr, 25, 245);
+  if ((!fix && !hr) || !num(p.at, 0, Date.now() + 60000))
+    throw problem(400, "Invalid sensor reading.");
+  return {
+    id: uuid(p.id),
+    at: new Date(p.at),
+    hr: hr ? p.hr : null,
+    lat: fix ? p.lat : null,
+    lon: fix ? p.lon : null,
+    accuracy: fix ? p.accuracy : null,
+    speed: fix && num(p.speed, 0, 35) ? p.speed : null,
+    segment: uuid(p.segment),
+  };
+}
+export async function changeWorkout(athlete, input) {
+  await init();
+  const id = uuid(input.id);
+  return transaction(async (c) => {
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
+    if (input.action === "start") {
+      if (!["run", "ride"].includes(input.sport))
+        throw problem(400, "Choose a run or ride.");
+      const prev = await c.query(
+        "SELECT id FROM david_workouts WHERE athlete=$1 AND (id=$2 OR status<>'finished')",
+        [athlete, id],
+      );
+      if (prev.rows.some((r) => r.id === id)) return;
+      if (prev.rowCount) throw problem(409, "A workout is already open.");
+      await c.query(
+        "INSERT INTO david_workouts(athlete,id,sport,plan) VALUES($1,$2,$3,$4)",
+        [athlete, id, input.sport, await planFor(c, athlete)],
+      );
+      return;
+    }
+    const result = await c.query(
+      "SELECT * FROM david_workouts WHERE athlete=$1 AND id=$2 FOR UPDATE",
+      [athlete, id],
+    );
+    const w = result.rows[0];
+    if (!w) throw problem(404, "Workout not found.");
+    if (input.action === "samples") {
+      if (!Array.isArray(input.points) || input.points.length > 250)
+        throw problem(400, "Invalid sample batch.");
+      const pts = input.points.map(validatedPoint);
+      if (
+        pts.some(
+          (p) =>
+            p.at.getTime() < w.started.getTime() - 5000 ||
+            (w.status === "finished" &&
+              p.at.getTime() > w.changed.getTime() + 1000),
+        )
+      )
+        throw problem(400, "Samples outside workout.");
+      await c.query(
+        `INSERT INTO david_samples(athlete,workout,id,at,hr,lat,lon,speed,accuracy,segment)
+        SELECT $1,$2,p.* FROM jsonb_to_recordset($3::jsonb) AS p(id uuid,at timestamptz,hr int,lat float8,lon float8,speed real,accuracy real,segment text)
+        ON CONFLICT DO NOTHING`,
+        [athlete, id, JSON.stringify(pts)],
+      );
+      return;
+    }
+    const next = { pause: "paused", resume: "active", finish: "finished" }[
+      input.action
+    ];
+    if (!next) throw problem(400, "Unknown workout action.");
+    if (w.status === next) return;
+    if (w.status === "finished")
+      throw problem(409, "Workout already finished.");
+    if (input.expectedChanged !== w.changed.getTime())
+      throw problem(409, "Workout changed. Refresh and retry.");
+    if (next === "finished") {
+      const { rows } = await c.query(
+        "SELECT at,hr,lat,lon,speed,accuracy,segment FROM david_samples WHERE athlete=$1 AND workout=$2 ORDER BY at,id",
+        [athlete, id],
+      );
+      await c.query(
+        "UPDATE david_workouts SET distance_m=$3 WHERE athlete=$1 AND id=$2",
+        [athlete, id, summarize(w, rows).distanceM],
+      );
+    }
+    await c.query(
+      `UPDATE david_workouts SET status=$3, changed=clock_timestamp(),
+      elapsed_ms=elapsed_ms+CASE WHEN status='active' THEN greatest(0,extract(epoch from (clock_timestamp()-changed))*1000)::bigint ELSE 0 END
+      WHERE athlete=$1 AND id=$2`,
+      [athlete, id, next],
+    );
+  });
+}
+export async function cachedTurn(athlete, id) {
+  await init();
+  return (
+    await pool.query(
+      "SELECT answer FROM david_turns WHERE athlete=$1 AND id=$2",
+      [athlete, uuid(id)],
+    )
+  ).rows[0]?.answer;
+}
+export async function saveTurn(athlete, id, message, answer, workout) {
+  await pool.query(
+    "INSERT INTO david_turns(athlete,id,message,answer,workout_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
+    [athlete, id, message, answer, workout],
+  );
+  return cachedTurn(athlete, id);
+}

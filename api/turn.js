@@ -1,3 +1,4 @@
+import {owner} from "./workout.js";
 import { CoachError, coachTurn } from "../server/coach.mjs";
 import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
 import {
@@ -22,7 +23,7 @@ export default async function turn(req, res) {
   try {
     const check = validatePlainJsonBody(req, 4_100_000);
     if (!check.ok) return res.status(check.status).json({ error: check.error });
-    return res.status(200).json(await coachTurn(check.body));
+    return res.status(200).json(await coachTurn(check.body,owner(req)));
   } catch (error) {
     return res
       .status(error instanceof CoachError ? error.status : 502)

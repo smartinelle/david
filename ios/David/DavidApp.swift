@@ -14,7 +14,8 @@ struct CoachView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: CoachController, context: Context) {}
 }
 
-final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    private let sensors = WorkoutSensors()
     private var web: WKWebView!
     private let retry = UIButton(type: .system)
     private var backend: URL?
@@ -27,7 +28,9 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let config = WKWebViewConfiguration()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.userContentController.add(self,name:"sensors")
         web = WKWebView(frame: .zero, configuration: config)
+        sensors.web=web; sensors.host=self
         web.navigationDelegate = self
         web.uiDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
@@ -71,6 +74,12 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         request.setValue("Bearer " + pairing, forHTTPHeaderField: "Authorization")
         #endif
         web.load(request)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name=="sensors", message.frameInfo.isMainFrame, isBackend(message.frameInfo.request.url),
+            let command=message.body as? [String:Any] else{return}
+        sensors.handle(command)
     }
 
     private func isBackend(_ url: URL?) -> Bool {

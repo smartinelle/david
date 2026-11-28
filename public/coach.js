@@ -98,7 +98,8 @@
       description: "Natural cadence · Grounded tone",
       voiceId: "POBHtemksfWQbng0",
       voiceName: "Garrett",
-      defaultSample: "Easy rhythm today. Let your shoulders drop and settle in.",
+      defaultSample:
+        "Easy rhythm today. Let your shoulders drop and settle in.",
     },
     {
       id: "energetic-upbeat",
@@ -106,7 +107,8 @@
       description: "Upbeat momentum · Crisp cues",
       voiceId: "NbpkqMVS3CJeq2j8",
       voiceName: "Zoey",
-      defaultSample: "You've got great legs today! Let's build into a smooth negative split.",
+      defaultSample:
+        "You've got great legs today! Let's build into a smooth negative split.",
     },
     {
       id: "calm-steady",
@@ -114,7 +116,8 @@
       description: "Steady breathing · Trail pace",
       voiceId: "dME3IWyZBvmh1n1q",
       voiceName: "Toby",
-      defaultSample: "Breathe easy. Keep the effort conversational and enjoy the miles.",
+      defaultSample:
+        "Breathe easy. Keep the effort conversational and enjoy the miles.",
     },
     {
       id: "crisp-analytical",
@@ -122,12 +125,13 @@
       description: "Clear pacing · Heart-rate insight",
       voiceId: "MsHBgVs7A2gIyIaY",
       voiceName: "Tamsin",
-      defaultSample: "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
+      defaultSample:
+        "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
     },
   ];
 
   // App state
-  const sessionId = "demo-" + Math.random().toString(36).slice(2, 8);
+
   let coaches = [...FALLBACK_COACHES];
   let voiceStyles = [...FALLBACK_VOICE_STYLES];
   let selectedIndex = 0;
@@ -138,13 +142,10 @@
   let minutes = 30;
   let workout = null;
   let recap = null;
-  let liveHr = 148;
-  let baselineHr = 137;
+  let liveHr = null;
   let activePreviewKey = null;
   let selectedVibe = "Warm & direct";
   let selectedStyleId = "warm-direct";
-  let telemetryDebounce = null;
-  let lastRunTelemetrySec = -1;
   let createReturnTarget = "picker"; // "profile" | "picker"
   let welcomeState = { coachId: null, status: "idle" }; // "idle" | "playing" | "ended"
 
@@ -163,7 +164,6 @@
   const createSheet = $("sheet-create");
   const hrTrigger = $("hr-trigger");
   const hrPopover = $("hr-popover");
-  const hrSlider = $("hr-slider");
 
   const prefersReducedMotion = () =>
     window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -175,16 +175,21 @@
     /AppleWebKit/.test(navigator.userAgent) &&
     !/Chrome|Chromium|CriOS|Edg|Android/.test(navigator.userAgent);
   function alphaClip(path) {
-    if (!path || !/^assets\/coaches\/david-[a-z]+\.mp4$/.test(path)) return path;
+    if (!path || !/^assets\/coaches\/david-[a-z]+\.mp4$/.test(path))
+      return path;
     const base = path.slice(0, -4);
     const probe = document.createElement("video");
-    if (isAppleWebKit && probe.canPlayType('video/mp4; codecs="hvc1"')) return `${base}.mov`;
-    if (!isAppleWebKit && probe.canPlayType('video/webm; codecs="vp9"')) return `${base}.webm`;
+    if (isAppleWebKit && probe.canPlayType('video/mp4; codecs="hvc1"'))
+      return `${base}.mov`;
+    if (!isAppleWebKit && probe.canPlayType('video/webm; codecs="vp9"'))
+      return `${base}.webm`;
     return path;
   }
 
-  const SAFE_ASSET_RE = /^assets\/[a-zA-Z0-9/_-]+\.(?:png|jpe?g|webp|mp4|webm|mov)$/i;
-  const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  const SAFE_ASSET_RE =
+    /^assets\/[a-zA-Z0-9/_-]+\.(?:png|jpe?g|webp|mp4|webm|mov)$/i;
+  const SAFE_DATA_IMAGE_RE =
+    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
   const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
 
   function safeMediaUrl(url, fallback = "assets/coaches/david-figure.png") {
@@ -418,98 +423,15 @@
   // =========================================================================
   // TELEMETRY & LIVE HR DEMO SLIDER
   // =========================================================================
-  function updateHrUI(hr, baseline = baselineHr) {
-    liveHr = Math.round(hr);
-    baselineHr = Math.round(baseline);
-    const delta = liveHr - baselineHr;
-    const sign = delta >= 0 ? "+" : "";
-
-    $("bpm").textContent = String(liveHr);
-    $("hr-slider-val").textContent = String(liveHr);
-    $("hr-baseline-val").textContent = String(baselineHr);
-    $("profile-watch-status").textContent = `Connected · ${liveHr} bpm`;
-    hrSlider.value = String(liveHr);
-
-    const badge = $("hr-delta-badge");
-    badge.textContent = `${sign}${delta} bpm`;
-    badge.classList.toggle("is-normal", Math.abs(delta) <= 5);
-
-    document.querySelectorAll(".preset-pill").forEach((pill) => {
-      pill.classList.toggle("is-active", Number(pill.dataset.hr) === liveHr);
-    });
-  }
-
-  async function pushTelemetry(hr, source = "demo-slider") {
-    try {
-      const elapsedSec = workout ? seconds() : 900;
-      const distanceKm = workout
-        ? Number((elapsedSec / 345).toFixed(2))
-        : 2.6;
-      const res = await fetch("/api/telemetry", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sessionId,
-          hr: Math.round(hr),
-          elapsedSec,
-          paceSecPerKm: 345,
-          distanceKm,
-          source,
-        }),
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.summaryStats) {
-        updateHrUI(
-          data.summaryStats.currentHr ?? hr,
-          data.summaryStats.baselineHrAtMinute ?? baselineHr,
-        );
-      }
-    } catch {
-      // Keep optimistic UI value on transient error
-    }
-  }
-
-  async function loadInitialTelemetry() {
-    try {
-      const res = await fetch(
-        `/api/telemetry?sessionId=${encodeURIComponent(sessionId)}`,
-      );
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.summaryStats) {
-        updateHrUI(
-          data.summaryStats.currentHr,
-          data.summaryStats.baselineHrAtMinute,
-        );
-      }
-    } catch {
-      updateHrUI(liveHr, baselineHr);
-    }
-  }
-
   hrTrigger.onclick = () => {
-    const nextOpen = hrPopover.hidden;
-    hrPopover.hidden = !nextOpen;
-    hrTrigger.setAttribute("aria-expanded", String(nextOpen));
+    hrPopover.hidden = !hrPopover.hidden;
+    hrTrigger.setAttribute("aria-expanded", String(!hrPopover.hidden));
   };
-
-  hrSlider.oninput = () => {
-    const val = Number(hrSlider.value);
-    updateHrUI(val, baselineHr);
-    clearTimeout(telemetryDebounce);
-    telemetryDebounce = setTimeout(() => {
-      pushTelemetry(val, "demo-slider");
-    }, 180);
-  };
-
-  document.querySelectorAll(".preset-pill").forEach((pill) => {
-    pill.onclick = () => {
-      const val = Number(pill.dataset.hr);
-      updateHrUI(val, baselineHr);
-      pushTelemetry(val, "demo-preset");
-    };
-  });
+  $("pair-hr").onclick = () => pairMonitor();
+  function pairMonitor() {
+    if (window.webkit?.messageHandlers?.sensors) records.post("pair");
+    else showError("Bluetooth pairing needs the sensor-enabled iPhone build.");
+  }
 
   // =========================================================================
   // COACH SELECTION, PROFILE SYNC & ROSTER RENDERING
@@ -541,7 +463,10 @@
     $("map-plan-minutes").textContent = `${minutes} min`;
   }
 
-  function selectCoach(index, { previewReveal = false, replayWelcome = false } = {}) {
+  function selectCoach(
+    index,
+    { previewReveal = false, replayWelcome = false } = {},
+  ) {
     clearReactionVideo();
     selectedIndex = Math.max(0, Math.min(index, coaches.length - 1));
     const c = currentCoach();
@@ -557,14 +482,22 @@
     // Home open canvas hero sync
     syncHomeHeroMedia(c, { replay: replayWelcome });
 
-    const faceUrl = safeMediaUrl(c.face || c.figure, "assets/coaches/david-face.png");
-    const figureUrl = safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
+    const faceUrl = safeMediaUrl(
+      c.face || c.figure,
+      "assets/coaches/david-face.png",
+    );
+    const figureUrl = safeMediaUrl(
+      c.figure || c.face,
+      "assets/coaches/david-figure.png",
+    );
 
     // Profile sheet sync
     $("profile-coach-avatar").src = faceUrl;
     $("profile-coach-name").textContent = c.name;
     $("profile-coach-role").textContent = coachSubtitle(c);
-    $("profile-voice-status").textContent = `Gradium · ${resolveVoiceName(c)}`;
+    $("profile-voice-status").textContent = records.data?.gradium
+      ? resolveVoiceName(c)
+      : "Device voice";
 
     // Live session sync
     $("name").textContent = c.name;
@@ -638,14 +571,18 @@
 
   function clearPreviewPlayingState() {
     activePreviewKey = null;
-    document.querySelectorAll(".voice-preview-btn.is-playing").forEach((btn) => {
-      btn.classList.remove("is-playing");
-      setPreviewButtonIdle(btn, "Preview");
-    });
-    document.querySelectorAll(".style-preview-btn.is-playing").forEach((btn) => {
-      btn.classList.remove("is-playing");
-      setPreviewButtonIdle(btn, "Preview");
-    });
+    document
+      .querySelectorAll(".voice-preview-btn.is-playing")
+      .forEach((btn) => {
+        btn.classList.remove("is-playing");
+        setPreviewButtonIdle(btn, "Preview");
+      });
+    document
+      .querySelectorAll(".style-preview-btn.is-playing")
+      .forEach((btn) => {
+        btn.classList.remove("is-playing");
+        setPreviewButtonIdle(btn, "Preview");
+      });
     document.querySelectorAll(".reply-speak-btn.is-playing").forEach((btn) => {
       btn.classList.remove("is-playing");
       btn.textContent = "▶ Listen";
@@ -696,7 +633,10 @@
       const portraitWrap = document.createElement("div");
       portraitWrap.className = "coach-card-portrait";
       const img = document.createElement("img");
-      img.src = safeMediaUrl(c.face || c.figure, "assets/coaches/david-face.png");
+      img.src = safeMediaUrl(
+        c.face || c.figure,
+        "assets/coaches/david-face.png",
+      );
       img.alt = `${c.name} vinyl figure`;
       img.loading = "lazy";
       portraitWrap.append(img);
@@ -721,7 +661,10 @@
       previewBtn.type = "button";
       previewBtn.className = "voice-preview-btn";
       setPreviewButtonIdle(previewBtn, "Preview");
-      previewBtn.setAttribute("aria-label", `Preview ${c.name}'s Gradium voice`);
+      previewBtn.setAttribute(
+        "aria-label",
+        `Preview ${c.name}'s Gradium voice`,
+      );
       previewBtn.onclick = (e) => {
         e.stopPropagation();
         toggleVoicePreview({
@@ -733,7 +676,8 @@
             coach: c.id,
             voiceId: c.voiceId,
             style: c.voiceStyle,
-            text: c.cue || `Hey, I'm ${c.name}. Let's get a great run in today.`,
+            text:
+              c.cue || `Hey, I'm ${c.name}. Let's get a great run in today.`,
           },
         });
       };
@@ -764,7 +708,10 @@
     list.replaceChildren();
 
     const stylesToShow = voiceStyles.slice(0, 6);
-    if (!stylesToShow.some((s) => s.id === selectedStyleId) && stylesToShow[0]) {
+    if (
+      !stylesToShow.some((s) => s.id === selectedStyleId) &&
+      stylesToShow[0]
+    ) {
       selectedStyleId = stylesToShow[0].id;
     }
 
@@ -960,6 +907,13 @@
     p.textContent = turn.reply;
     wrap.append(p);
 
+    if (turn.routeRequested && window.webkit?.messageHandlers?.sensors) {
+      const route = document.createElement("button");
+      route.className = "subaction";
+      route.textContent = "Choose destination on map";
+      route.onclick = () => $("open-map").click();
+      wrap.append(route);
+    }
     if (turn.chart && turn.chart.svg) {
       const card = document.createElement("figure");
       card.className = "chart-card";
@@ -991,11 +945,16 @@
       const foot = document.createElement("div");
       foot.className = "chart-card-foot";
       const sub = document.createElement("span");
+      if (turn.chart.illustration) {
+        const art = document.createElement("div");
+        art.style.maxWidth = "72px";
+        if (mountSafeSvg(art, turn.chart.illustration)) head.prepend(art);
+      }
       const sourceLabel =
         turn.chart.source === "espresso" ? "F13 Espresso" : "Telemetry";
       sub.textContent = turn.chart.subtitle
         ? `${turn.chart.subtitle} · ${sourceLabel}`
-        : `Watch · Strava 30d avg · ${sourceLabel}`;
+        : `Recorded workout · ${sourceLabel}`;
       foot.append(sub);
 
       if (mounted) {
@@ -1089,31 +1048,14 @@
 
     try {
       const coach = currentCoach();
-      const snapshot = {
-        source: "simulated",
-        phase: workout
-          ? workout.paused
-            ? "paused"
-            : "running"
-          : recap
-            ? "debrief"
-            : "planning",
-        planMinutes: minutes,
-        elapsedSeconds: workout ? seconds() : 900,
-        paceSecondsPerKm: 345,
-        sampleHeartRate: liveHr,
-        lastRun: recap,
-      };
-
+      if (workout) await records.sync().catch(() => {});
       const response = await fetch("/api/turn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...input,
           coach: coach.id,
-          sessionId,
-          history,
-          workout: snapshot,
+          turnId: crypto.randomUUID(),
         }),
         signal,
       });
@@ -1141,13 +1083,6 @@
       if (turn.planMinutes && !workout) {
         minutes = turn.planMinutes;
         updatePlanCopy();
-      }
-
-      if (turn.telemetrySummary) {
-        updateHrUI(
-          turn.telemetrySummary.currentHr ?? liveHr,
-          turn.telemetrySummary.baselineHrAtMinute ?? baselineHr,
-        );
       }
 
       if (turn.reactionClip) {
@@ -1325,7 +1260,7 @@
     showTab("chat");
     hrPopover.hidden = false;
     hrTrigger.setAttribute("aria-expanded", "true");
-    hrSlider.focus();
+    pairMonitor();
   };
 
   $("back-to-profile").onclick = () => {
@@ -1423,93 +1358,205 @@
   // =========================================================================
   // WORKOUT TIMER & MAP TAB
   // =========================================================================
-  function seconds() {
-    if (!workout) return 0;
-    return Math.floor(
-      (workout.elapsedMs +
-        (workout.paused ? 0 : Date.now() - workout.startedAt)) /
-        1000,
-    );
+  let lastCueAt = 0;
+  let restored = false,
+    lastFinished = null,
+    manualSport = false;
+  const records = workoutClient({
+    onChange: renderRecorded,
+    onError: showError,
+  });
+  function elapsed(w) {
+    return w
+      ? Math.floor(
+          (w.elapsedMs +
+            (w.status === "active" ? Math.max(0, Date.now() - w.changed) : 0)) /
+            1000,
+        )
+      : 0;
   }
-
-  function formatClock(s) {
+  function clock(s) {
     return (
       String(Math.floor(s / 60)).padStart(2, "0") +
       ":" +
       String(s % 60).padStart(2, "0")
     );
   }
-
-  function refreshRun() {
-    const s = seconds();
-    $("elapsed").textContent = formatClock(s);
-    $("distance").textContent = (s / 345).toFixed(2) + " km";
-
-    if (workout && !workout.paused) {
-      const simulatedHr = 128 + Math.min(28, Math.floor(s / 5));
-      updateHrUI(simulatedHr, baselineHr);
-      if (s > 0 && s % 5 === 0 && s !== lastRunTelemetrySec) {
-        lastRunTelemetrySec = s;
-        pushTelemetry(simulatedHr, "workout-timer");
-      }
-    }
-
+  function renderRecorded(data, sensor) {
+    if (!data) return;
+    window.davidGradiumReady = data.gradium;
+    const w = data.workout;
+    workout = w && w.status !== "finished" ? w : null;
+    const hr =
+      sensor.latestHr && sensor.latestHr.at > (w?.latestHr?.at || 0)
+        ? sensor.latestHr
+        : w?.latestHr;
+    liveHr =
+      workout?.status === "active" && hr && Date.now() - hr.at < 15000
+        ? hr.value
+        : null;
+    $("bpm").textContent = liveHr ?? "—";
+    $("sensor-status").textContent = sensor.deviceStatus || "No reading yet";
+    $("profile-watch-status").textContent = liveHr
+      ? liveHr + " bpm"
+      : sensor.deviceStatus || "Disconnected";
+    $("profile-voice-status").textContent = data.gradium
+      ? resolveVoiceName(currentCoach())
+      : "Device voice";
+    $("sport").disabled = Boolean(workout);
+    if (workout) $("sport").value = w.sport;
+    else if (!manualSport && sensor.motion) $("sport").value = sensor.motion;
     $("run-state").textContent = workout
-      ? workout.paused
+      ? w.status === "paused"
         ? "Paused"
-        : "Live run"
-      : "Planned route";
+        : "Recording"
+      : sensor.motion
+        ? "Detected " + sensor.motion
+        : "Ready";
+    $("open-map").hidden = !sensor.native;
+    $("detect-activity").hidden = !sensor.native || Boolean(workout);
     $("map-start").hidden = Boolean(workout);
     $("pause").hidden = $("finish").hidden = !workout;
-    $("pause").textContent = workout?.paused ? "Resume" : "Pause";
-  }
-
-  function startRun() {
-    if (!workout) {
-      workout = { startedAt: Date.now(), elapsedMs: 0, paused: false };
-      lastRunTelemetrySec = -1;
-      $("summary").hidden = true;
+    for (const btn of ["map-start", "pause", "finish"])
+      $(btn).disabled = sensor.busy;
+    $("pause").textContent = w?.status === "paused" ? "Resume" : "Pause";
+    $("elapsed").textContent = clock(elapsed(w));
+    $("distance").textContent = w?.track.length
+      ? (w.distanceM / 1000).toFixed(2) + " km"
+      : "— km";
+    const v = w?.speed.at(-1);
+    const fresh =
+      v && w.status === "active" && Date.now() - v[0] < 15000 && v[1] > 0.3;
+    $("pace").textContent = fresh
+      ? w.sport === "ride"
+        ? (v[1] * 3.6).toFixed(1)
+        : clock(Math.round(1000 / v[1]))
+      : "—";
+    $("pace-unit").textContent =
+      (w?.sport || $("sport").value) === "ride" ? "km/h" : "/km";
+    drawTrack(w?.track || []);
+    if (
+      workout?.status === "active" &&
+      !muted &&
+      !sending &&
+      voiceState === "off" &&
+      !player.isSpeaking() &&
+      Date.now() - lastCueAt > 120000
+    ) {
+      const recent = w.speed.filter(
+        ([t, v]) => Date.now() - t < 65000 && v > 0.5,
+      );
+      const mid = recent.length ? recent[0][0] + 30000 : 0;
+      const before = recent.filter(([t]) => t < mid),
+        after = recent.filter(([t]) => t >= mid);
+      if (
+        before.length >= 4 &&
+        after.length >= 4 &&
+        recent.at(-1)[0] - recent[0][0] > 50000
+      ) {
+        const avg = (arr) => arr.reduce((s, p) => s + p[1], 0) / arr.length;
+        const change = (avg(after) / avg(before) - 1) * 100;
+        if (
+          Math.abs(change) >= 20 &&
+          after.every((p) =>
+            change > 0 ? p[1] > avg(before) * 1.1 : p[1] < avg(before) * 0.9,
+          )
+        ) {
+          lastCueAt = Date.now();
+          const reply =
+            "Your speed " +
+            (change > 0 ? "increased" : "decreased") +
+            " about " +
+            Math.round(Math.abs(change)) +
+            " percent over the last minute.";
+          appendCoachTurn({ reply });
+          player.speak({
+            text: reply,
+            coach: currentCoach().id,
+            voiceId: currentCoach().voiceId,
+          });
+        }
+      }
     }
-    refreshRun();
-    showTab("map");
+    if (data.plan) {
+      minutes = data.plan.minutes;
+      updatePlanCopy();
+    }
+    if (!restored) {
+      restored = true;
+      for (const t of data.turns) {
+        appendUserBubble(t.message);
+        appendCoachTurn(t.answer);
+      }
+    }
+    document.querySelector(".profile-meta").textContent =
+      data.weekly.reduce((sum, d) => sum + d.km, 0).toFixed(1) +
+      " km in 7 days";
+    if (w?.status === "finished" && lastFinished !== w.id) {
+      lastFinished = w.id;
+      recap = w;
+      $("summary").textContent =
+        (w.sport === "ride" ? "Ride" : "Run") +
+        " recap · " +
+        clock(elapsed(w)) +
+        (w.track.length
+          ? " · " + (w.distanceM / 1000).toFixed(2) + " km"
+          : "") +
+        (w.avgHr ? " · " + w.avgHr + " bpm average" : "");
+      $("summary").hidden = false;
+    } else if (workout) $("summary").hidden = true;
   }
-
-  $("map-start").onclick = startRun;
-
-  $("pause").onclick = () => {
-    if (!workout) return;
-    if (workout.paused) workout.startedAt = Date.now();
-    else workout.elapsedMs += Date.now() - workout.startedAt;
-    workout.paused = !workout.paused;
-    refreshRun();
+  function drawTrack(points) {
+    $("track-map").hidden = points.length < 2;
+    if (points.length < 2) return;
+    const lat = points.map((p) => p[0]),
+      lon = points.map((p) => p[1]),
+      west = Math.min(...lon),
+      south = Math.min(...lat);
+    const cos = Math.max(0.01, Math.cos((lat[0] * Math.PI) / 180));
+    const scale = Math.min(
+      296 / Math.max(0.000001, (Math.max(...lon) - west) * cos),
+      100 / Math.max(0.000001, Math.max(...lat) - south),
+    );
+    $("track-path").setAttribute(
+      "d",
+      points
+        .map(
+          ([a, b], i) =>
+            (i ? "L" : "M") +
+            (12 + (b - west) * cos * scale).toFixed(1) +
+            " " +
+            (112 - (a - south) * scale).toFixed(1),
+        )
+        .join(" "),
+    );
+  }
+  $("detect-activity").onclick = () => {
+    manualSport = false;
+    records.post("detect");
+    $("run-state").textContent = "Detecting movement";
   };
-
-  $("finish").onclick = () => {
-    if (!workout) return;
-    const s = seconds();
-    const title = document.createElement("h3");
-    title.textContent = "Run recap";
-    const details = document.createElement("p");
-    details.textContent = `Canal loop · ${formatClock(s)} · ${(s / 345).toFixed(2)} km`;
-    $("summary").replaceChildren(title, details);
-    $("summary").hidden = false;
-
-    recap = { elapsedSeconds: s, distanceKm: Number((s / 345).toFixed(2)) };
-    workout = null;
-    refreshRun();
+  $("sport").onchange = () => {
+    manualSport = true;
+  };
+  $("map-start").onclick = () => records.action("start", $("sport").value);
+  $("pause").onclick = () =>
+    records.action(workout?.status === "paused" ? "resume" : "pause");
+  $("finish").onclick = async () => {
+    await records.action("finish");
+    if (records.data?.workout?.status !== "finished") return;
     showTab("chat");
-
-    const celebrateClip = currentCoach().reactions?.celebrate;
-    if (celebrateClip) {
-      playReactionClip(celebrateClip, "celebrate");
-    }
+    playReactionClip(currentCoach().reactions?.celebrate, "celebrate");
     scrollChatToBottom();
   };
-
+  $("open-map").onclick = () =>
+    records.post("map", {
+      track: records.data?.workout?.track || [],
+      sport: $("sport").value,
+    });
   setInterval(() => {
-    if (workout) refreshRun();
-  }, 500);
-
+    if (workout) $("elapsed").textContent = clock(elapsed(workout));
+  }, 1000);
   // =========================================================================
   // INIT
   // =========================================================================
@@ -1520,5 +1567,5 @@
   syncVoiceStatusUI();
   syncControls();
   loadCoaches();
-  loadInitialTelemetry();
+  records.refresh().catch((e) => showError(e.message));
 })();

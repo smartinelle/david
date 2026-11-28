@@ -1,7 +1,8 @@
 import { getCoach, listCoaches } from "./coaches.mjs";
-import { generateEspressoSvg } from "./espresso.mjs";
+import { rideChart } from "./ride-chart.mjs";
+import { stateFor, saveTurn, cachedTurn, thin } from "./workouts.mjs";
+import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
-import { buildComparisonContext, normalizeSessionId } from "./telemetry.mjs";
 
 const LEGACY_COACH_MAP = {
   steady: "luca",
@@ -10,9 +11,20 @@ const LEGACY_COACH_MAP = {
   lab: "mei",
 };
 
-const VALID_REACTIONS = new Set(["none", "listen", "callout", "celebrate", "thinking"]);
-const VALID_METRICS = new Set(["hr_comparison", "pace_trend", "weekly_distance", "recovery"]);
-const VALID_PHASES = new Set(["planning", "running", "paused", "debrief"]);
+const VALID_REACTIONS = new Set([
+  "none",
+  "listen",
+  "callout",
+  "celebrate",
+  "thinking",
+]);
+const VALID_METRICS = new Set([
+  "hr_comparison",
+  "pace_trend",
+  "weekly_distance",
+  "recovery",
+]);
+
 const MODEL_NAME_RE = /^[a-zA-Z0-9._-]{1,80}$/;
 
 const audioTypes = new Set([
@@ -29,7 +41,7 @@ const schema = {
     reply: {
       type: "STRING",
       description:
-        "Natural 1 to 3 sentence spoken coaching reply grounded in the live telemetry and Strava baseline.",
+        "A concise spoken answer based on the supplied measured data.",
     },
     transcript: {
       type: "STRING",
@@ -41,6 +53,17 @@ const schema = {
       description:
         "Updated total plan duration (1–180) only when the runner agrees to change workout duration, otherwise 0.",
     },
+    routeRequested: {
+      type: "BOOLEAN",
+      description:
+        "True when the athlete asks to find a route, destination, map or directions.",
+    },
+    planSteps: {
+      type: "ARRAY",
+      items: { type: "STRING" },
+      description:
+        "Ordered workout steps with timing when agreeing a new plan, otherwise empty.",
+    },
     reaction: {
       type: "STRING",
       enum: ["none", "listen", "callout", "celebrate", "thinking"],
@@ -51,6 +74,11 @@ const schema = {
       type: "OBJECT",
       required: ["needed", "title", "prompt", "metric"],
       properties: {
+        windowSeconds: {
+          type: "INTEGER",
+          description:
+            "Trailing window requested by the athlete, 0 for entire session.",
+        },
         needed: {
           type: "BOOLEAN",
           description:
@@ -58,11 +86,13 @@ const schema = {
         },
         title: {
           type: "STRING",
-          description: "Short crisp chart card title (3–6 words), e.g. 'Heart Rate vs Normal'.",
+          description:
+            "Short crisp chart card title (3–6 words), e.g. 'Heart Rate vs Normal'.",
         },
         prompt: {
           type: "STRING",
-          description: "Concise description of what the SVG chart should compare.",
+          description:
+            "Concise description of what the SVG chart should compare.",
         },
         metric: {
           type: "STRING",
@@ -90,114 +120,7 @@ function lookupCoach(coachInput) {
   return null;
 }
 
-/**
- * Pick only bounded numeric & enum fields from client workout payload so untrusted strings
- * cannot inject prompt instructions into the system prompt.
- */
-function sanitizeWorkoutSnapshot(workout) {
-  if (!workout || typeof workout !== "object" || Array.isArray(workout)) return {};
-  const out = {};
-  if (typeof workout.phase === "string" && VALID_PHASES.has(workout.phase)) {
-    out.phase = workout.phase;
-  }
-  const boundInt = (val, min, max) => {
-    const n = Number(val);
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : undefined;
-  };
-  const planMinutes = boundInt(workout.planMinutes, 1, 360);
-  if (planMinutes !== undefined) out.planMinutes = planMinutes;
-
-  const elapsedSeconds = boundInt(workout.elapsedSeconds ?? workout.elapsedSec, 0, 28800);
-  if (elapsedSeconds !== undefined) out.elapsedSeconds = elapsedSeconds;
-
-  const paceSecondsPerKm = boundInt(workout.paceSecondsPerKm ?? workout.paceSecPerKm, 150, 900);
-  if (paceSecondsPerKm !== undefined) out.paceSecondsPerKm = paceSecondsPerKm;
-
-  const sampleHeartRate = boundInt(
-    workout.liveHeartRate ?? workout.sampleHeartRate ?? workout.hr,
-    35,
-    230,
-  );
-  if (sampleHeartRate !== undefined) out.sampleHeartRate = sampleHeartRate;
-
-  const distRaw = Number(workout.distanceKm);
-  if (Number.isFinite(distRaw) && distRaw >= 0 && distRaw <= 500) {
-    out.distanceKm = Number(distRaw.toFixed(2));
-  }
-
-  if (workout.lastRun && typeof workout.lastRun === "object" && !Array.isArray(workout.lastRun)) {
-    const lrSec = boundInt(workout.lastRun.elapsedSeconds, 0, 28800);
-    const lrDist = Number(workout.lastRun.distanceKm);
-    const lastRun = {};
-    if (lrSec !== undefined) lastRun.elapsedSeconds = lrSec;
-    if (Number.isFinite(lrDist) && lrDist >= 0 && lrDist <= 500) {
-      lastRun.distanceKm = Number(lrDist.toFixed(2));
-    }
-    if (Object.keys(lastRun).length > 0) out.lastRun = lastRun;
-  }
-  return out;
-}
-
-/**
- * Detect explicit or implicit data-comparison questions so charts reliably trigger
- * even when the runner asks conversationally ("Is my HR higher than normal?").
- */
-function inferVisualFallback(userMessage) {
-  const q = String(userMessage || "").toLowerCase();
-  if (!q) return null;
-  if (
-    /(heart\s*rate|\bhr\b|\bbpm\b|pulse).*(high|low|normal|usual|baseline|compar|trend|spike|elevat|chart|graph|plot|normally)/i.test(q) ||
-    /(higher|lower|elevated).*(heart\s*rate|\bhr\b|\bbpm\b|normal|usual|normally)/i.test(q)
-  ) {
-    return {
-      needed: true,
-      metric: "hr_comparison",
-      title: "Heart Rate vs Normal",
-      prompt: "Compare today's live heart rate curve against the normal Strava baseline.",
-    };
-  }
-  if (/(pace|split|speed|min\/km|tempo).*(trend|compar|normal|usual|fast|slow|chart|graph|how'?s)/i.test(q)) {
-    return {
-      needed: true,
-      metric: "pace_trend",
-      title: "Pace Trend vs Baseline",
-      prompt: "Compare today's live running pace against the normal Strava baseline.",
-    };
-  }
-  if (/(weekly|week|mileage|distance|total\s*km|volume).*(km|mile|run|chart|graph|how|this\s*week|last\s*7)/i.test(q)) {
-    return {
-      needed: true,
-      metric: "weekly_distance",
-      title: "Weekly Distance (km)",
-      prompt: "Show this week's daily running distance in kilometers.",
-    };
-  }
-  if (/(recovery|hrv|resting\s*hr|sleep|readiness|fatigue).*(trend|normal|chart|graph|how|score|ready)/i.test(q)) {
-    return {
-      needed: true,
-      metric: "recovery",
-      title: "7-Day Recovery Trend",
-      prompt: "Show resting heart rate and HRV over the last 7 days.",
-    };
-  }
-  return null;
-}
-
-function buildChartSubtitle(metric, stats) {
-  if (metric === "weekly_distance") {
-    return `${stats.weeklyTotalKm} km this week · Strava sync`;
-  }
-  if (metric === "recovery") {
-    return `Resting HR ${stats.restingHrToday} bpm (avg ${stats.restingHrBaseline}) · HRV ${stats.hrvTodayMs} ms`;
-  }
-  if (metric === "pace_trend") {
-    return `Now ${stats.livePaceFormatted} vs normal ${stats.baselinePaceFormatted} at ${stats.elapsedMin}m`;
-  }
-  const sign = stats.deltaBpm >= 0 ? "+" : "";
-  return `${stats.currentHr} bpm now vs ${stats.baselineHrAtMinute} bpm normal (${sign}${stats.deltaBpm} bpm at ${stats.elapsedMin}m)`;
-}
-
-export async function coachTurn(input) {
+export async function coachTurn(input, athlete) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new CoachError(400, "Malformed turn request.");
   }
@@ -208,10 +131,15 @@ export async function coachTurn(input) {
     throw new CoachError(400, "Choose a coach.");
   }
 
-  const { text, audio, history = [], workout, sessionId } = input;
-  const safeSessionId = normalizeSessionId(sessionId);
-  const safeWorkout = sanitizeWorkoutSnapshot(workout);
-
+  const { text, audio } = input;
+  const id = input.turnId || randomUUID();
+  const existing = await cachedTurn(athlete, id);
+  if (existing) return existing;
+  const state = await stateFor(athlete);
+  const history = state.turns.slice(-6).flatMap((t) => [
+    { role: "user", text: t.message },
+    { role: "model", text: t.answer.reply },
+  ]);
   const hasText =
     typeof text === "string" && text.trim().length > 0 && text.length <= 1500;
   const hasAudio =
@@ -240,35 +168,46 @@ export async function coachTurn(input) {
     throw new CoachError(503, "Coach service is not configured.");
   }
 
-  const comparison = await buildComparisonContext({
-    sessionId: safeSessionId,
-    workout: safeWorkout,
-  });
-  const stats = comparison.summaryStats;
+  const w = state.workout;
+  const context = {
+    plan: state.plan,
+    recent: state.recent,
+    weeklyKm: state.weekly,
+    workout: w && {
+      sport: w.sport,
+      status: w.status,
+      elapsedSeconds: Math.round(
+        (w.elapsedMs +
+          (w.status === "active" ? Math.max(0, Date.now() - w.changed) : 0)) /
+          1000,
+      ),
+      distanceM: w.distanceM,
+      avgHr: w.avgHr,
+      peakHr: w.peakHr,
+      latestHr:
+        w.latestHr &&
+        (w.status === "finished" || Date.now() - w.latestHr.at < 15000)
+          ? w.latestHr.value
+          : null,
+      hrByMinute: thin(w.hr, 25).map(([t, v]) => [
+        Number(((t - w.started) / 60000).toFixed(2)),
+        v,
+      ]),
+      speedKmhByMinute: thin(w.speed, 25).map(([t, v]) => [
+        Number(((t - w.started) / 60000).toFixed(2)),
+        Math.round(v * 3.6),
+      ]),
+    },
+  };
   const resolvedVoice = resolveVoice({ coach });
-
-  const envModel = String(process.env.GEMINI_COACH_MODEL || "").trim();
-  const model = MODEL_NAME_RE.test(envModel) ? envModel : "gemini-3.1-flash-lite";
-  const deltaSign = stats.deltaBpm >= 0 ? "+" : "";
-
-  const instructions = `${coach.personaPrompt}
-Answer in the runner's language in 1 to 3 concise, natural sentences suitable for voice playback (no markdown bullets, no asterisks).
-You have LIVE watch heart-rate telemetry and Strava historical baseline data connected for this demo session:
-- Route: ${stats.route} (${stats.periodLabel})
-- Elapsed time: ${stats.elapsedMin} min | Distance: ${stats.distanceKm} km
-- Live Heart Rate right now: ${stats.currentHr} bpm vs Normal Strava baseline at ${stats.elapsedMin}m: ${stats.baselineHrAtMinute} bpm (difference: ${deltaSign}${stats.deltaBpm} bpm / ${deltaSign}${stats.deltaPct}%, status: ${stats.status})
-- Live Pace: ${stats.livePaceFormatted} vs Normal Pace: ${stats.baselinePaceFormatted}
-- Weekly distance (last 7 days): ${stats.weeklyTotalKm} km
-- Recovery today: Resting HR ${stats.restingHrToday} bpm (baseline ${stats.restingHrBaseline}), HRV ${stats.hrvTodayMs} ms
-- Workout state: ${JSON.stringify(safeWorkout)}
-
-Rules:
-- Only cite the telemetry numbers when relevant to the runner's question (e.g. heart rate, pace, weekly distance, recovery, effort). Do NOT bring up heart rate when the runner is simply setting a workout duration or saying hello.
-- Set visual.needed = true ONLY when the runner asks for a chart/visual OR asks about heart rate, pace trends, weekly mileage, or recovery (e.g., "Is my heart rate higher now than normally at this time?", "How's my pace trend?", "How many km did I run this week?", "How is my recovery looking?").
-- Set visual.needed = false for greetings, encouragement, or workout planning/duration changes ("I only have 20 minutes").
-- Pick reaction carefully: "callout" when HR is elevated or pushing cadence, "celebrate" for finished runs/wins/PRs, "thinking" when analyzing data/charts or adapting a workout plan, "listen" for open check-ins, or "none" for neutral quick replies.
-- For an unintelligible audio recording, ask for a repeat and do not invent speech.`;
-
+  const override = process.env.GEMINI_COACH_MODEL || "";
+  const model = MODEL_NAME_RE.test(override)
+    ? override
+    : "gemini-3.1-flash-lite";
+  const instructions =
+    coach.personaPrompt +
+    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. For voice faithfully transcribe the words. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    JSON.stringify(context);
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) +
@@ -336,74 +275,25 @@ Rules:
     throw new CoachError(502, "Could not read the coach reply.");
   }
 
-  const effectiveUserMessage = hasText ? text.trim() : turn.transcript.trim();
-  const fallbackVisual = inferVisualFallback(effectiveUserMessage);
-
-  const rawVisual = turn.visual && typeof turn.visual === "object" ? turn.visual : {};
-  const visualNeeded = Boolean(rawVisual.needed || fallbackVisual?.needed);
+  const rawVisual = turn.visual || {};
   const visualMetric = VALID_METRICS.has(rawVisual.metric)
     ? rawVisual.metric
-    : fallbackVisual?.metric || "hr_comparison";
-  const visualTitle =
-    (typeof rawVisual.title === "string" && rawVisual.title.trim()) ||
-    fallbackVisual?.title ||
-    "Heart Rate vs Normal";
-  const visualPrompt =
-    (typeof rawVisual.prompt === "string" && rawVisual.prompt.trim()) ||
-    fallbackVisual?.prompt ||
-    effectiveUserMessage;
-
-  let reaction = VALID_REACTIONS.has(turn.reaction) ? turn.reaction : "none";
-  if (reaction === "none" && visualNeeded) {
-    reaction = stats.status === "elevated" ? "callout" : "thinking";
-  }
-
-  let chart = null;
-  if (visualNeeded) {
-    const metricComparison =
-      visualMetric === comparison.metric
-        ? comparison
-        : await buildComparisonContext({
-            sessionId: safeSessionId,
-            workout: safeWorkout,
-            metric: visualMetric,
-          });
-
-    const generated = await generateEspressoSvg({
-      question: effectiveUserMessage,
-      title: visualTitle,
-      prompt: visualPrompt,
-      metric: visualMetric,
-      liveSeries: metricComparison.liveSeries,
-      baselineSeries: metricComparison.baselineSeries,
-      weeklyDistanceKm: metricComparison.weeklyDistanceKm,
-      recoveryHistory: metricComparison.recoveryHistory,
-      summaryStats: metricComparison.summaryStats,
-    });
-
-    chart = {
-      title: generated.title,
-      subtitle: buildChartSubtitle(visualMetric, metricComparison.summaryStats),
-      metric: visualMetric,
-      svg: generated.svg,
-      source: generated.source,
-      latencyMs: generated.latencyMs,
-      summary: {
-        currentHr: metricComparison.summaryStats.currentHr,
-        baselineHrAtMinute: metricComparison.summaryStats.baselineHrAtMinute,
-        deltaBpm: metricComparison.summaryStats.deltaBpm,
-        elapsedMin: metricComparison.summaryStats.elapsedMin,
-        status: metricComparison.summaryStats.status,
-      },
-    };
-  }
-
+    : "hr_comparison";
+  const chart = rawVisual.needed
+    ? await rideChart(
+        visualMetric,
+        w,
+        state.weekly,
+        Math.min(86400, Math.max(0, Number(rawVisual.windowSeconds) || 0)),
+      )
+    : null;
+  const reaction = VALID_REACTIONS.has(turn.reaction) ? turn.reaction : "none";
   const reactionClip =
     reaction !== "none" && coach.reactions?.[reaction]
       ? coach.reactions[reaction]
       : null;
 
-  return {
+  const answer = {
     reply: turn.reply.trim().slice(0, 3000),
     transcript: turn.transcript.trim().slice(0, 1500),
     planMinutes:
@@ -418,13 +308,20 @@ Rules:
     coachName: coach.name,
     voiceId: resolvedVoice.voiceId,
     voiceStyle: resolvedVoice.styleId,
-    visual: {
-      needed: visualNeeded,
-      title: visualTitle,
-      prompt: visualPrompt,
-      metric: visualMetric,
-    },
+    planSteps: Array.isArray(turn.planSteps)
+      ? turn.planSteps
+          .filter((x) => typeof x === "string")
+          .slice(0, 20)
+          .map((x) => x.slice(0, 250))
+      : [],
+    routeRequested: turn.routeRequested === true,
     chart,
-    telemetrySummary: stats,
   };
+  return saveTurn(
+    athlete,
+    id,
+    hasText ? text.trim() : answer.transcript,
+    answer,
+    w?.id || null,
+  );
 }

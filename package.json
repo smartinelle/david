@@ -7,5 +7,8 @@
     "dev": "node dev.mjs",
     "phone": "node dev.mjs --phone",
     "phone:prepare": "node scripts/prepare-phone.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

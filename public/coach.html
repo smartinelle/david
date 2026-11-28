@@ -60,7 +60,7 @@
           </div>
 
           <div class="home-copy">
-            <h1 id="home-headline">Welcome back, Fynn.</h1>
+            <h1 id="home-headline">Welcome back.</h1>
             <p class="home-subcopy" id="home-subcopy">
               Easy 30 min when you’re ready.
             </p>
@@ -131,7 +131,7 @@
               id="hr-trigger"
               aria-expanded="false"
               aria-controls="hr-popover"
-              aria-label="Live heart rate, tap to adjust demo sensor"
+              aria-label="Heart rate monitor"
             >
               <svg
                 class="hr-heart-icon"
@@ -144,7 +144,7 @@
                   fill="currentColor"
                 />
               </svg>
-              <strong class="hr-value tabular" id="bpm">148</strong>
+              <strong class="hr-value tabular" id="bpm">—</strong>
               <span class="hr-unit">bpm</span>
               <svg
                 class="hr-chevron"
@@ -193,43 +193,13 @@
             id="hr-popover"
             class="hr-popover"
             role="region"
-            aria-label="Heart rate demo"
+            aria-label="Heart rate monitor"
             hidden
           >
-            <div class="hr-popover-head">
-              <div>
-                <span class="hr-popover-title">Heart rate demo</span>
-                <p class="hr-popover-meta" id="hr-delta-meta">
-                  Now <strong class="tabular" id="hr-slider-val">148</strong> bpm
-                  · Normal <span class="tabular" id="hr-baseline-val">137</span>
-                  bpm
-                </p>
-              </div>
-              <span class="delta-inline tabular" id="hr-delta-badge">+11 bpm</span>
-            </div>
-            <input
-              type="range"
-              id="hr-slider"
-              class="hr-slider"
-              min="60"
-              max="195"
-              step="1"
-              value="148"
-              aria-label="Simulated live heart rate in bpm"
-            />
-            <div class="hr-presets">
-              <button type="button" class="preset-pill" data-hr="136">
-                Normal 136
-              </button>
-              <button type="button" class="preset-pill" data-hr="154">
-                Elevated 154
-              </button>
-              <button type="button" class="preset-pill" data-hr="172">
-                Sprint 172
-              </button>
-            </div>
+            <strong>Heart rate monitor</strong>
+            <p id="sensor-status">No reading yet</p>
+            <button class="subaction" id="pair-hr">Connect Bluetooth monitor</button>
           </div>
-
           <!-- ACTIVE VOICE ORB & COACH HEADER -->
           <div class="identity-header">
             <div class="identity-left">
@@ -266,7 +236,7 @@
             <div id="messages" class="messages" aria-live="polite">
               <p class="dialogue" id="initial-dialogue">
                 An easy run sounds good today. Ask about your heart rate, pace,
-                or today’s Canal loop.
+                or your next workout.
               </p>
             </div>
 
@@ -358,18 +328,16 @@
           <!-- MAP TAB -->
           <section id="map" class="screen map-screen" aria-label="Map" hidden>
             <div class="map-head">
-              <h2>Canal loop</h2>
-              <small id="run-state">Planned route</small>
+              <h2>Your workout</h2><small id="run-state">Ready</small>
             </div>
-            <img
-              class="map-img"
-              src="assets/canal-map.jpg"
-              alt="Illustrated canal loop highlighted in orange"
-            />
+            <svg class="map-img" id="track-map" viewBox="0 0 320 125" aria-label="Recorded GPS track" hidden><path id="track-path" stroke="#ff5a1f" fill="none" stroke-width="3"/></svg>
+            <button class="subaction" id="open-map" hidden>Open map</button>
+            <button id="detect-activity" class="subaction" hidden>Detect activity</button>
+            <label>Activity <select id="sport"><option value="run">Run</option><option value="ride">Ride</option></select></label>
             <div class="map-metrics">
               <div class="pace-readout">
-                <strong class="big tabular" id="pace">5:45</strong>
-                <span class="pace-unit">/km</span>
+                <strong class="big tabular" id="pace">—</strong>
+                <span class="pace-unit" id="pace-unit">/km</span>
               </div>
               <p class="run-meta tabular">
                 <span id="distance">0.00 km</span> ·
@@ -379,7 +347,7 @@
             </div>
             <div class="run-actions">
               <button type="button" class="action" id="map-start">
-                Start run
+                Start workout
               </button>
               <button type="button" class="subaction" id="pause" hidden>
                 Pause
@@ -433,8 +401,8 @@
         <div class="profile-identity">
           <div class="profile-monogram" aria-hidden="true">F</div>
           <div>
-            <strong class="profile-name">Fynn</strong>
-            <p class="profile-meta">24 km this week · Canal loop</p>
+            <strong class="profile-name">Your profile</strong>
+            <p class="profile-meta">Workout history</p>
           </div>
         </div>
 
@@ -471,7 +439,7 @@
             <span class="profile-plus-circle" aria-hidden="true">+</span>
             <span class="profile-row-copy">
               <strong>Create your own coach</strong>
-              <small>Custom vinyl figure &amp; Gradium voice</small>
+              <small>Custom vinyl figure &amp; coach voice</small>
             </span>
             <span class="profile-row-chevron" aria-hidden="true">›</span>
           </button>
@@ -483,27 +451,27 @@
           <p class="section-label">Connections</p>
 
           <div class="conn-row">
-            <span class="conn-label">Apple Watch</span>
+            <span class="conn-label">Heart rate monitor</span>
             <span class="conn-val conn-live tabular" id="profile-watch-status"
-              >Connected · 148 bpm</span
+              >Disconnected</span
             >
           </div>
 
           <div class="conn-row">
             <span class="conn-label">Strava</span>
-            <span class="conn-val">30-day baseline</span>
+            <span class="conn-val">Disconnected</span>
           </div>
 
           <div class="conn-row">
             <span class="conn-label">Live voice</span>
             <span class="conn-val" id="profile-voice-status"
-              >Gradium · Garrett</span
+              >Device voice</span
             >
           </div>
 
           <button type="button" class="conn-row conn-row-btn" id="profile-hr-demo">
-            <span class="conn-label">Heart rate demo</span>
-            <span class="profile-row-action">Simulate HR ›</span>
+            <span class="conn-label">Heart rate monitor</span>
+            <span class="profile-row-action">Connect ›</span>
           </button>
         </div>
       </div>
@@ -700,6 +668,7 @@
     </dialog>
 
     <script src="voice.js"></script>
+    <script src="workout.js"></script>
     <script src="coach.js"></script>
   </body>
 </html>

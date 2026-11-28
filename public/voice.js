@@ -263,6 +263,139 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
   };
 }
 
+// Send PCM to Gradium with a single-use token, and wait for final words at each turn boundary.
+async function streamingVoice(
+  session,
+  stream,
+  onTurn,
+  onState,
+  player,
+  onError,
+) {
+  const grant = await fetch("/api/voice-token", {
+    method: "POST",
+    signal: session.controller.signal,
+  });
+  if (!grant.ok) throw new Error("Could not connect to voice recognition.");
+  const { token } = await grant.json();
+  await session.context.audioWorklet.addModule("/voice-pcm.js");
+  if (session.controller.signal.aborted) return;
+  const url = new URL("wss://api.gradium.ai/api/speech/asr");
+  url.searchParams.set("token", token);
+  const ws = new WebSocket(url);
+  const source = session.context.createMediaStreamSource(stream);
+  const tap = new AudioWorkletNode(session.context, "voice-pcm");
+  let mode = "setup",
+    words = [],
+    speaking = false,
+    generation = 0,
+    flushId = 0;
+  const close = () => {
+    mode = "off";
+    generation++;
+    ws.close();
+    source.disconnect();
+    tap.disconnect();
+  };
+  session.controller.signal.addEventListener("abort", close, { once: true });
+  const fail = () => {
+    if (!session.controller.signal.aborted)
+      onError("Voice connection interrupted. Tap to reconnect.");
+  };
+  const timeout = setTimeout(fail, 12000);
+  session.controller.signal.addEventListener(
+    "abort",
+    () => clearTimeout(timeout),
+    { once: true },
+  );
+  ws.onclose = fail;
+  ws.onerror = fail;
+  ws.onopen = () =>
+    ws.send(
+      JSON.stringify({
+        type: "setup",
+        model_name: "default",
+        input_format: "pcm",
+        json_config: { language: "any" },
+      }),
+    );
+  tap.port.onmessage = ({ data }) => {
+    if (mode !== "listen" || ws.readyState !== WebSocket.OPEN) return;
+    if (ws.bufferedAmount > 1024 * 1024) {
+      fail();
+      return;
+    }
+    ws.send(
+      JSON.stringify({
+        type: "audio",
+        audio: btoa(String.fromCharCode(...new Uint8Array(data.buffer))),
+      }),
+    );
+  };
+  ws.onmessage = async ({ data }) => {
+    try {
+      const msg = JSON.parse(data);
+      if (msg.type === "ready") {
+        clearTimeout(timeout);
+        source.connect(tap);
+        tap.connect(session.context.destination);
+        mode = "listen";
+        onState("listen");
+      }
+      if (msg.type === "error") throw new Error("Recognition unavailable.");
+      if (
+        msg.type === "text" &&
+        ["listen", "flush"].includes(mode) &&
+        msg.text.trim()
+      ) {
+        words.push(msg.text.trim());
+        if (speaking) {
+          generation++;
+          player.stop();
+          speaking = false;
+          onState("listen");
+        }
+      }
+      if (
+        mode === "listen" &&
+        words.length &&
+        msg.type === "step" &&
+        msg.vad?.[2]?.inactivity_prob > 0.65
+      ) {
+        mode = "flush";
+        ws.send(JSON.stringify({ type: "flush", flush_id: ++flushId }));
+      }
+      if (
+        mode === "flush" &&
+        msg.type === "flushed" &&
+        msg.flush_id === flushId
+      ) {
+        const text = words.join(" ");
+        words = [];
+        mode = "reply";
+        onState("reply");
+        const turn = await onTurn({ text }, session.controller.signal);
+        if (session.controller.signal.aborted) return;
+        const myGeneration = ++generation;
+        mode = "listen";
+        speaking = true;
+        await player.speak({
+          text: turn.reply,
+          voiceId: turn.voiceId,
+          style: turn.voiceStyle,
+          signal: session.controller.signal,
+        });
+        if (!session.controller.signal.aborted && generation === myGeneration) {
+          speaking = false;
+          onState("listen");
+        }
+      }
+    } catch {
+      fail();
+    }
+  };
+}
+
 // Record one utterance at a time. Pause the microphone while the coach speaks via Gradium TTS.
 function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
   const voicePlayer = player || createVoicePlayer({ onAmplitude });
@@ -301,13 +434,17 @@ function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
       !window.MediaRecorder ||
       !(window.AudioContext || window.webkitAudioContext)
     ) {
-      onError?.("Use the David iPhone app or a browser with microphone support.");
+      onError?.(
+        "Use the David iPhone app or a browser with microphone support.",
+      );
       return;
     }
 
     const session = {
       controller: new AbortController(),
-      context: createAudioContext(),
+      context: new (window.AudioContext || window.webkitAudioContext)({
+        sampleRate: 24000,
+      }),
     };
     current = session;
     onState?.("connecting");
@@ -323,6 +460,20 @@ function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
       }
 
       session.stream = stream;
+      if (window.davidGradiumReady && session.context.audioWorklet) {
+        await streamingVoice(
+          session,
+          stream,
+          onTurn,
+          onState,
+          voicePlayer,
+          (msg) => {
+            stop();
+            onError?.(msg);
+          },
+        );
+        return;
+      }
       const analyser = session.context.createAnalyser();
       analyser.fftSize = 1024;
       session.context.createMediaStreamSource(stream).connect(analyser);
