@@ -99,11 +99,22 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
                 if UIApplication.shared.applicationState == .active { flush() }
             } catch {status("Could not update local sensor storage")}
         case "map":
-            let track=(command["track"] as? [[Double]] ?? []).prefix(400).compactMap { p -> CLLocationCoordinate2D? in
-                guard p.count==2 else{return nil}
-                let point=CLLocationCoordinate2D(latitude:p[0],longitude:p[1]);return CLLocationCoordinate2DIsValid(point) ? point:nil
+            func coordinates(_ key: String, limit: Int) -> [CLLocationCoordinate2D] {
+                (command[key] as? [[Double]] ?? []).suffix(limit).compactMap { p in
+                    guard p.count == 2 else { return nil }
+                    let point = CLLocationCoordinate2D(latitude: p[0], longitude: p[1])
+                    return CLLocationCoordinate2DIsValid(point) ? point : nil
+                }
             }
-            if host?.presentedViewController == nil { host?.present(RouteView(track:track,ride:command["sport"] as? String=="ride"),animated:true) }
+            if host?.presentedViewController == nil {
+                let boundOwner = owner
+                let view = RouteView(track: coordinates("track", limit: 400), ride: command["sport"] as? String == "ride",
+                                     route: coordinates("route", limit: 600)) { [weak self] points in
+                    guard let self, self.owner == boundOwner else { return }
+                    self.emit(["type": "route", "points": points])
+                }
+                host?.present(view, animated: true)
+            }
         default: break
         }
     }
@@ -190,6 +201,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
             var fix: [String:Any] = ["lat":p.coordinate.latitude,"lon":p.coordinate.longitude,"accuracy":p.horizontalAccuracy,"speed":p.speed]
             sample(fix, at:p.timestamp)
             if UIApplication.shared.applicationState == .active && !workout.isEmpty {
+                (host?.presentedViewController as? RouteView)?.appendWorkoutFix(p.coordinate)
                 fix["at"] = Int64(p.timestamp.timeIntervalSince1970 * 1000)
                 emit(["type":"fix","id":workout,"point":fix])
             }
@@ -229,7 +241,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
         list.addAction(UIAlertAction(title:"Cancel",style:.cancel))
         host?.present(list,animated:true)
     }
-    func centralManager(_ central:CBCentralManager,didConnect peripheral:CBPeripheral){peripheral.delegate=self;peripheral.discoverServices([service])}
+    func centralManager(_ central:CBCentralManager,didConnect peripheral:CBPeripheral){status("Monitor connected");peripheral.delegate=self;peripheral.discoverServices([service])}
     func centralManager(_ central:CBCentralManager,didFailToConnect peripheral:CBPeripheral,error:Error?){status("Connection failed. Tap to retry.")}
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral peripheral:CBPeripheral,error:Error?){
         status("Monitor disconnected")

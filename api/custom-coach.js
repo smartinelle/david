@@ -1,3 +1,4 @@
+import { owner } from "./workout.js";
 import { createCustomCoach } from "../server/coaches.mjs";
 import { resolveVoice } from "../server/gradium.mjs";
 import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
@@ -40,7 +41,7 @@ export default async function customCoach(req, res) {
       tagline: input.tagline,
       hue: input.hue,
       generateClip: Boolean(input.generateClip),
-    });
+    }, owner(req));
     return res.status(201).json({
       coach: { ...created, voiceId: voice.voiceId, voiceStyle: voice.styleId },
       voiceId: voice.voiceId,

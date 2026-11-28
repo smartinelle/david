@@ -9,6 +9,9 @@ function workoutClient({ onChange, onError }) {
   let deviceStatus = "",
     motion = null,
     latestHr = null,
+    monitorConnected = false,
+    route = [],
+    hrExpiry = null,
     lastFix = null,
     gpsStatus = "",
     syncing = null;
@@ -35,10 +38,17 @@ function workoutClient({ onChange, onError }) {
     onChange(data, {
       deviceStatus,
       motion,
-      latestHr, lastFix, gpsStatus,
+      latestHr, monitorConnected, lastFix, gpsStatus, route,
       native: Boolean(native),
       busy,
     });
+  function setRoute(points) {
+    if (!Array.isArray(points) || points.length > 600 || points.some(p =>
+      !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite) ||
+      Math.abs(p[0]) > 90 || Math.abs(p[1]) > 180)) return;
+    route = points;
+    if (owner) sessionStorage.setItem("david-route:" + owner, JSON.stringify(points));
+  }
   function append(points, id) {
     if (!owner || !points.length) return;
     const q = queue(),
@@ -89,7 +99,6 @@ function workoutClient({ onChange, onError }) {
     gpsStatus = "";
     if (w?.status !== "active") {
       post("stop");
-      latestHr = null;
       return;
     }
     segment =
@@ -133,23 +142,42 @@ function workoutClient({ onChange, onError }) {
       { enableHighAccuracy: true, maximumAge: 0 },
     );
   }
+  function heartRate(value, at) {
+    if (!Number.isInteger(value) || value < 25 || value > 245 || !Number.isFinite(at)) return;
+    if (Date.now() - at >= 15000 || (latestHr && latestHr.at > at)) return;
+    monitorConnected = true;
+    latestHr = { value, at };
+    clearTimeout(hrExpiry);
+    hrExpiry = setTimeout(() => { latestHr = null; notify(); }, Math.max(0, at + 15000 - Date.now()));
+  }
+
   window.addEventListener("david-sensors", (e) => {
     const m = e.detail;
     if (!owner || m.owner !== owner) return;
     if (m.type === "status") {
       if (/location|gps/i.test(m.message)) gpsStatus = m.message;
-      else deviceStatus = m.message;
+      else {
+        deviceStatus = m.message;
+        // Installed iPhone builds also report the live reading in their status event.
+        const reading = /^Connected · (\d+) bpm$/.exec(m.message);
+        if (reading) heartRate(Number(reading[1]), Date.now());
+        else if (m.message === "Monitor connected") monitorConnected = true;
+        else if (/disconnect|connection failed|turn on bluetooth|allow david to use bluetooth/i.test(m.message)) {
+          monitorConnected = false;
+          latestHr = null;
+          clearTimeout(hrExpiry);
+        }
+      }
     }
+    if (m.type === "route") setRoute(m.points);
     if (m.type === "fix") noteFix(m.point, m.id);
-    if (m.type === "heartRate") latestHr = { value: m.value, at: m.at };
+    if (m.type === "heartRate") heartRate(m.value, m.at);
     if (m.type === "activity") motion = m.sport;
     if (m.type === "samples" && m.points.length) {
       try {
         for (const p of m.points) noteFix(p, m.id);
         append(m.points, m.id);
         post("ack", { ids: m.points.map((p) => p.id) });
-        const p = m.points.filter((p) => p.hr).at(-1);
-        if (p) latestHr = { at: p.at, value: p.hr };
       } catch {
         onError("Sensor storage is full. Open David online to sync.");
       }
@@ -160,8 +188,13 @@ function workoutClient({ onChange, onError }) {
     const last = data?.workout,
       fresh = await call();
     data = fresh;
-    owner = data.owner;
+    if (owner !== data.owner) {
+      owner = data.owner;
+      try { setRoute(JSON.parse(sessionStorage.getItem("david-route:" + owner) || "[]")); }
+      catch { setRoute([]); }
+    }
     const w = data.workout;
+    if (last?.status !== "finished" && last && w?.status === "finished") setRoute([]);
     if (native && !nativeReady) {
       post("bind");
       nativeReady = true;
@@ -231,8 +264,7 @@ function workoutClient({ onChange, onError }) {
     try {
       await sync();
     } catch {
-      deviceStatus = "Waiting for sync";
-      notify();
+      // The next poll retries. Network sync does not change Bluetooth status.
     } finally {
       polling = false;
     }
@@ -244,6 +276,7 @@ function workoutClient({ onChange, onError }) {
     refresh,
     render: notify,
     sync,
+    setRoute,
     flushSamples,
     action,
     post,

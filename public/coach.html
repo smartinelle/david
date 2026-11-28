@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=4" />
+    <link rel="stylesheet" href="coach.css?v=5" />
   </head>
   <body>
     <main class="app-frame">
@@ -146,21 +146,6 @@
                 />
               </svg>
               <strong class="hr-value tabular" id="bpm">—</strong>
-              <span class="hr-unit">bpm</span>
-              <svg
-                class="hr-chevron"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                <path
-                  d="M4.5 6.25L8 9.75L11.5 6.25"
-                  stroke="currentColor"
-                  stroke-width="1.6"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
             </button>
 
             <button
@@ -201,37 +186,6 @@
             <p id="sensor-status">No reading yet</p>
             <button class="subaction" id="pair-hr">Connect Bluetooth monitor</button>
           </div>
-          <!-- ACTIVE VOICE ORB & COACH HEADER -->
-          <div class="identity-header">
-            <div class="identity-left">
-              <button
-                type="button"
-                class="orb"
-                id="orb"
-                aria-label="Choose coach"
-                aria-haspopup="dialog"
-              >
-                <span class="orb-core" aria-hidden="true"></span>
-                <img id="portrait" src="assets/coaches/david-face.png" alt="" />
-              </button>
-              <div class="identity-meta">
-                <h2 class="identity-name"><button type="button" id="name-picker" aria-haspopup="dialog"><span id="name">David</span> <span aria-hidden="true">⌄</span></button></h2>
-                <p class="voice-status" id="voice-status">
-                  <span id="voice-status-text">Ready</span>
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              class="mute-pill"
-              id="voice-mute"
-              aria-pressed="false"
-            >
-              Mute
-            </button>
-          </div>
-
           <!-- CHAT TAB -->
           <section id="chat" class="screen chat-screen" aria-label="Chat">
             <div id="messages" class="messages" aria-live="polite">
@@ -274,25 +228,45 @@
               </button>
             </div>
 
-            <div
-              class="corner-coach"
-              id="corner-coach"
-              aria-live="off"
-              title="Active running coach"
-            >
-              <img
-                id="corner-figure"
-                src="assets/coaches/david-figure.png"
-                alt="David coach character"
-              />
-              <video
-                id="corner-video"
-                preload="none"
-                muted
-                playsinline
-                hidden
-                aria-label="Coach reaction animation"
-              ></video>
+            <div class="session-coach">
+              <div
+                class="corner-coach"
+                id="corner-coach"
+                aria-live="off"
+                title="Active running coach"
+              >
+                <img
+                  id="corner-figure"
+                  src="assets/coaches/david-figure.png"
+                  alt="David coach character"
+                />
+                <video
+                  id="corner-video"
+                  preload="none"
+                  muted
+                  playsinline
+                  hidden
+                  aria-label="Coach reaction animation"
+                ></video>
+              </div>
+              <div class="coach-caption">
+                <button
+                  type="button"
+                  class="orb"
+                  id="orb"
+                  aria-label="Start live voice session"
+                  aria-pressed="false"
+                >
+                  <span class="orb-core" aria-hidden="true"></span>
+                  <img id="portrait" src="assets/coaches/david-face.png" alt="" />
+                </button>
+                <div class="identity-meta">
+                  <h2 class="identity-name"><button type="button" id="name-picker" aria-haspopup="dialog"><span id="name">David</span> <span aria-hidden="true">⌄</span></button></h2>
+                  <p class="voice-status" id="voice-status">
+                    <span id="voice-status-text">Ready</span>
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -339,38 +313,38 @@
           <!-- MAP TAB -->
           <section id="map" class="screen map-screen" aria-label="Map" hidden>
             <div class="map-head">
-              <h2>Your workout</h2><small id="run-state">Ready</small>
+              <h2 id="map-title">Ready to run</h2>
+              <select id="sport" aria-label="Workout activity">
+                <option value="run">Run</option><option value="ride">Ride</option>
+              </select>
+              <small id="run-state" role="status" hidden></small>
             </div>
-            <p id="gps-status" role="status" hidden></p>
-            <div class="map-img" id="track-map" hidden>
-              <div id="street-tiles" aria-hidden="true"></div>
-              <svg aria-label="Recorded GPS track" role="img"><path id="track-path" stroke="#ff5a1f" fill="none" stroke-width="3"/><circle id="gps-dot" r="5" stroke="white" stroke-width="2" fill="#1768d7"/></svg>
-              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+            <div class="route-preview">
+              <div class="map-img" id="track-map" hidden>
+                <div id="street-tiles" aria-hidden="true"></div>
+                <svg aria-label="Workout route" role="img"><path id="planned-path" fill="none" stroke="#8b7762" stroke-width="3" stroke-dasharray="5 4"/><path id="track-path" stroke="#ed561b" fill="none" stroke-width="4"/><circle id="gps-dot" r="5" stroke="white" stroke-width="2" fill="#1768d7"/></svg>
+                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+              </div>
+              <p id="gps-status" role="status">Locating you…</p>
             </div>
-            <button class="subaction" id="open-map" hidden>Open map</button>
-            <button id="detect-activity" class="subaction" hidden>Detect activity</button>
-            <label>Activity <select id="sport"><option value="run">Run</option><option value="ride">Ride</option></select></label>
-            <div class="map-metrics">
+            <div class="route-tools">
+              <span id="map-plan-minutes">30 min planned</span>
+              <button class="map-link" id="open-map" hidden>Plan a route</button>
+            </div>
+            <div class="map-metrics" hidden>
               <div class="pace-readout">
                 <strong class="big tabular" id="pace">—</strong>
                 <span class="pace-unit" id="pace-unit">/km</span>
               </div>
               <p class="run-meta tabular">
-                <span id="run-speed" hidden></span><span id="distance">0.00 km</span> ·
-                <span id="elapsed">00:00</span> ·
-                <span id="map-plan-minutes">30 min</span>
+                <span id="distance">0.00 km</span> · <span id="elapsed">00:00</span>
+                <span id="run-speed" hidden></span>
               </p>
             </div>
             <div class="run-actions">
-              <button type="button" class="action" id="map-start">
-                Start workout
-              </button>
-              <button type="button" class="subaction" id="pause" hidden>
-                Pause
-              </button>
-              <button type="button" class="subaction" id="finish" hidden>
-                Finish run
-              </button>
+              <button type="button" class="action" id="map-start">Start run</button>
+              <button type="button" class="action" id="pause" hidden>Pause run</button>
+              <button type="button" class="subaction" id="finish" hidden>Finish run</button>
             </div>
           </section>
 
@@ -461,6 +435,10 @@
           </button>
         </div>
 
+        <label class="conn-row">
+          <span class="conn-label">Spoken replies and workout cues</span>
+          <input type="checkbox" id="spoken-replies" checked />
+        </label>
         <hr class="sheet-rule" />
 
         <div class="profile-section">
@@ -540,7 +518,7 @@
       </div>
 
       <footer class="sheet-footer">
-        <button type="button" class="cta-dark" id="open-create">
+        <button type="button" class="subaction" id="open-create">
           + Create your own coach
         </button>
       </footer>
@@ -684,8 +662,8 @@
     </dialog>
 
     <script src="voice.js"></script>
-    <script src="workout.js"></script>
-    <script src="track-map.js"></script>
-    <script src="coach.js"></script>
+    <script src="workout.js?v=5"></script>
+    <script src="track-map.js?v=6"></script>
+    <script src="coach.js?v=5"></script>
   </body>
 </html>

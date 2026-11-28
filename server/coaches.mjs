@@ -1,3 +1,4 @@
+import { savedPersonas, storePersona } from "./workouts.mjs";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -12,7 +13,7 @@ const repoRoot = new URL("../", import.meta.url);
 const coachesAssetDir = new URL("public/assets/coaches/", repoRoot);
 const coachesAssetDirPath = path.resolve(fileURLToPath(coachesAssetDir));
 const storeFile = new URL(".local/custom-coaches.json", repoRoot);
-const davidReferenceFile = new URL("design/motion/david-reference.jpg", repoRoot);
+const davidReferenceFile = new URL("public/assets/coaches/david-figure.jpg", repoRoot);
 
 export const MAX_CUSTOM_COACHES = 20;
 const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -239,6 +240,11 @@ export function listCoaches() {
   return [...DEFAULT_COACHES, ...customCoaches].map(cloneCoach);
 }
 
+export async function rosterFor(athlete) {
+  if (!athlete || !process.env.DATABASE_URL) return listCoaches();
+  return [...listCoaches(), ...await savedPersonas(athlete)];
+}
+
 export function getCoach(idOrName) {
   if (typeof idOrName !== "string" || !idOrName.trim()) return null;
   const key = idOrName.trim().toLowerCase();
@@ -288,7 +294,7 @@ async function saveGeneratedImage(baseFilename, mimeType, buffer) {
   }
 }
 
-async function generateVinylCoachImage({ id, name, vibe, appearance }) {
+async function generateVinylCoachImage({ id, name, vibe, appearance, database }) {
   if (!process.env.GEMINI_API_KEY) {
     throw statusError(503, "Set GEMINI_API_KEY to generate custom coach figures.");
   }
@@ -359,6 +365,7 @@ Personality & posture vibe: ${vibe}.`;
   if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) {
     throw statusError(502, "Generated coach image size is invalid.");
   }
+  if (database) return { mime: mimeType, bytes: buffer };
   try {
     return await saveGeneratedImage(`custom-${id}`, mimeType, buffer);
   } catch (err) {
@@ -443,8 +450,9 @@ export async function createCustomCoach({
   tagline = "",
   hue,
   generateClip = false,
-} = {}) {
-  if (customCoaches.length >= MAX_CUSTOM_COACHES) {
+} = {}, athlete = null) {
+  const database = Boolean(athlete && process.env.DATABASE_URL);
+  if ((database ? (await savedPersonas(athlete)).length : customCoaches.length) >= MAX_CUSTOM_COACHES) {
     throw statusError(429, "Custom coach limit reached.");
   }
   const cleanName = typeof name === "string" ? name.trim().slice(0, 40) : "";
@@ -472,13 +480,15 @@ export async function createCustomCoach({
   const suffix = randomBytes(2).toString("hex");
   const id = `${slugify(cleanName)}-${suffix}`;
 
-  const imagePath = await generateVinylCoachImage({
+  const image = await generateVinylCoachImage({
+    database,
     id,
     name: cleanName,
     vibe: cleanVibe,
     appearance: cleanAppearance,
   });
 
+  const imagePath = database ? "/api/coaches?portrait=" + id : image;
   const cleanTagline =
     typeof tagline === "string" && tagline.trim()
       ? tagline.trim().slice(0, 80)
@@ -505,6 +515,10 @@ export async function createCustomCoach({
     createdAt: new Date().toISOString(),
   };
 
+  if (database) {
+    await storePersona(athlete, coach, image, MAX_CUSTOM_COACHES);
+    return cloneCoach(coach);
+  }
   customCoaches.push(coach);
   await persistCustomCoaches();
 

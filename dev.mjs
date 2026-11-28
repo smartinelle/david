@@ -3,10 +3,7 @@ import { createServer as createSecureServer } from "node:https";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {stateFor,changeWorkout,athleteId} from "./server/workouts.mjs";
 import {createGradiumToken} from "./server/gradium.mjs";
-import { CoachError, coachTurn } from "./server/coach.mjs";
-import { createCustomCoach, listCoaches } from "./server/coaches.mjs";
 import { listVoiceStyles, resolveVoice, synthesizeSpeech } from "./server/gradium.mjs";
 import {
   applySecurityHeaders,
@@ -20,6 +17,10 @@ try {
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
 }
+
+const {stateFor,changeWorkout,athleteId,personaPortrait} = await import("./server/workouts.mjs");
+const { CoachError, coachTurn } = await import("./server/coach.mjs");
+const { createCustomCoach, rosterFor } = await import("./server/coaches.mjs");
 
 const phone = process.argv.includes("--phone");
 const port = Number(process.env.PORT || (phone ? 4185 : 4173));
@@ -148,6 +149,7 @@ async function handle(request, response) {
 
     // --- API ROUTES ---
 
+    const owner = athleteId(phone ? token : "localhost");
     if (rawPathname === "/api/coaches") {
       if (request.method !== "GET") {
         return json(response, 405, { error: "Use GET." });
@@ -155,7 +157,13 @@ async function handle(request, response) {
       if (!checkSameOrigin(request)) {
         return json(response, 403, { error: "Origin mismatch." });
       }
-      const coaches = listCoaches().map(enrichCoach);
+      if (reqUrl.searchParams.has("portrait")) {
+        const image = await personaPortrait(owner, reqUrl.searchParams.get("portrait"));
+        if (!image) return json(response, 404, { error: "Portrait unavailable." });
+        response.writeHead(200, {"Content-Type":image.mime, "Cache-Control":"private, no-store"});
+        return response.end(image.portrait);
+      }
+      const coaches = (await rosterFor(owner)).map(enrichCoach);
       return json(response, 200, {
         coaches,
         voiceStyles: listVoiceStyles(),
@@ -189,7 +197,7 @@ async function handle(request, response) {
           tagline: input.tagline,
           hue: input.hue,
           generateClip: Boolean(input.generateClip),
-        });
+        }, owner);
         return json(response, 201, {
           coach: enrichCoach(created),
           voiceId: voice.voiceId,
@@ -199,7 +207,7 @@ async function handle(request, response) {
       }
     }
 
-    const owner=athleteId(phone?token:"localhost");
+
     if (rawPathname==="/api/workout") {
       if(!checkSameOrigin(request)) return json(response,403,{error:"Origin mismatch."});
       if(request.method==="GET")return json(response,200,await stateFor(owner));

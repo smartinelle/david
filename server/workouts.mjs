@@ -8,6 +8,10 @@ const pool = new pg.Pool({
 });
 let ready;
 const schema = `
+CREATE TABLE IF NOT EXISTS david_personas (
+  athlete text NOT NULL, id text NOT NULL, profile jsonb NOT NULL, mime text NOT NULL, portrait bytea NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY(athlete,id)
+);
 CREATE TABLE IF NOT EXISTS david_turns (
   athlete text NOT NULL, id uuid NOT NULL, at timestamptz NOT NULL DEFAULT now(),
   message text NOT NULL, answer jsonb NOT NULL, workout_id uuid, PRIMARY KEY (athlete,id)
@@ -342,4 +346,22 @@ export async function saveChart(athlete, id, chart) {
     [athlete, id, JSON.stringify(chart)],
   );
   return updated.rowCount ? chart : (await cachedTurn(athlete, id))?.chart;
+}
+
+export async function savedPersonas(athlete) {
+  await init();
+  return (await pool.query("SELECT profile FROM david_personas WHERE athlete=$1 ORDER BY created_at", [athlete])).rows.map(row => row.profile);
+}
+export async function personaPortrait(athlete, id) {
+  await init();
+  return (await pool.query("SELECT mime,portrait FROM david_personas WHERE athlete=$1 AND id=$2", [athlete,id])).rows[0];
+}
+export async function storePersona(athlete, profile, image, limit) {
+  await init();
+  await transaction(async c => {
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
+    const {rows} = await c.query("SELECT count(*)::int AS n FROM david_personas WHERE athlete=$1", [athlete]);
+    if (rows[0].n >= limit) throw problem(429, "Your coach roster is full.");
+    await c.query("INSERT INTO david_personas(athlete,id,profile,mime,portrait) VALUES($1,$2,$3,$4,$5)", [athlete,profile.id,profile,image.mime,image.bytes]);
+  });
 }

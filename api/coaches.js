@@ -1,4 +1,6 @@
-import { listCoaches } from "../server/coaches.mjs";
+import { owner } from "./workout.js";
+import { personaPortrait } from "../server/workouts.mjs";
+import { rosterFor } from "../server/coaches.mjs";
 import { listVoiceStyles, resolveVoice } from "../server/gradium.mjs";
 import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
 import { applySecurityHeaders } from "../server/security.mjs";
@@ -10,7 +12,14 @@ export default async function coaches(req, res) {
     return res.status(401).json({ error: "Reopen David and enter your beta invitation code." });
   }
   if (!sameOrigin(req)) return res.status(403).json({ error: "Origin mismatch." });
-  const items = listCoaches().map((coach) => {
+  const athlete = owner(req);
+  if (typeof req.query?.portrait === "string") {
+    const image = await personaPortrait(athlete, req.query.portrait);
+    if (!image) return res.status(404).end();
+    res.setHeader("Content-Type", image.mime);
+    return res.status(200).send(image.portrait);
+  }
+  const items = (await rosterFor(athlete)).map((coach) => {
     const voice = resolveVoice({ coach });
     return { ...coach, voiceId: voice.voiceId, voiceStyle: voice.styleId };
   });

@@ -1,4 +1,4 @@
-import { getCoach, listCoaches } from "./coaches.mjs";
+import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
 import { rideChart, illustrateChart } from "./ride-chart.mjs";
 import { stateFor, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
 import { randomUUID } from "node:crypto";
@@ -128,7 +128,7 @@ export async function coachTurn(input, athlete) {
   }
 
   const requestedCoach = input.coach || input.coachId || "david";
-  const coach = lookupCoach(requestedCoach) || listCoaches()[0];
+  const coach = lookupCoach(requestedCoach) || (await rosterFor(athlete)).find(c => c.id === requestedCoach) || listCoaches()[0];
   if (!coach) {
     throw new CoachError(400, "Choose a coach.");
   }

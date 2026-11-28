@@ -5,7 +5,8 @@
       "maxDuration": 60
     },
     "api/custom-coach.js": {
-      "maxDuration": 60
+      "includeFiles": "public/assets/coaches/david-figure.jpg",
+      "maxDuration": 180
     },
     "api/tts.js": {
       "maxDuration": 30

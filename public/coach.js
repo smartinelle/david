@@ -138,7 +138,7 @@
   let selectedIndex = Math.max(0, coaches.findIndex(c => c.id === preferredCoach));
   let voiceState = "off"; // off | connecting | listen | reply
   let sending = false;
-  let muted = false;
+  let muted = localStorage.getItem("david-spoken-replies") === "off";
   let history = [];
   let minutes = 30;
   let workout = null;
@@ -198,7 +198,7 @@
     if (typeof url !== "string") return fallback;
     const trimmed = url.trim();
     if (!trimmed || trimmed.includes("..")) return fallback;
-    if (SAFE_ASSET_RE.test(trimmed) || SAFE_DATA_IMAGE_RE.test(trimmed)) {
+    if (/^\/api\/coaches\?portrait=[a-z0-9-]+$/.test(trimmed) || SAFE_ASSET_RE.test(trimmed) || SAFE_DATA_IMAGE_RE.test(trimmed)) {
       return trimmed;
     }
     return fallback;
@@ -273,6 +273,8 @@
       voiceState = nextState;
       const isLive = voiceState !== "off";
       const label = isLive ? "End live voice session" : "Start live voice session";
+      orb.setAttribute("aria-pressed", String(isLive));
+      orb.setAttribute("aria-label", label);
       mic.setAttribute("aria-pressed", String(isLive));
       mic.setAttribute("aria-label", label);
       orb.classList.toggle("is-live", isLive);
@@ -308,8 +310,6 @@
   function syncVoiceStatusUI() {
     const statusWrap = $("voice-status");
     const statusText = $("voice-status-text");
-    const muteBtn = $("voice-mute");
-    const isLive = voiceState !== "off";
     const isSpeaking = player.isSpeaking();
 
     if (voiceState === "connecting") {
@@ -324,24 +324,12 @@
     } else if (voiceState === "reply") {
       statusWrap.classList.add("is-live");
       statusText.textContent = "Thinking…";
-    } else if (muted) {
-      statusWrap.classList.remove("is-live");
-      statusText.textContent = "Muted";
     } else {
       statusWrap.classList.remove("is-live");
       statusText.textContent = "Ready";
     }
 
-    if (isLive) {
-      muteBtn.textContent = "Stop";
-      muteBtn.setAttribute("aria-pressed", "true");
-    } else if (muted) {
-      muteBtn.textContent = "Unmute";
-      muteBtn.setAttribute("aria-pressed", "true");
-    } else {
-      muteBtn.textContent = "Mute";
-      muteBtn.setAttribute("aria-pressed", "false");
-    }
+
   }
 
   function syncControls() {
@@ -435,27 +423,26 @@
     viewSession.hidden = isHome;
     if (isHome) {
       voice.stop();
-      hrPopover.hidden = true;
-      hrTrigger.setAttribute("aria-expanded", "false");
+      setMonitorMenu(false);
     }
   }
 
   function showTab(tab) {
     if (tab === "map") {
       clearReactionVideo();
-      hrPopover.hidden = true;
-      hrTrigger.setAttribute("aria-expanded", "false");
+      setMonitorMenu(false);
     }
     const isChat = tab === "chat";
     $("chat").hidden = !isChat;
     $("map").hidden = isChat;
-    $("coach-lane").hidden = !isChat;
+    $("prompt-pills").hidden = !isChat;
     $("composer").hidden = !isChat;
 
     if (isChat) {
       $("tab-chat").setAttribute("aria-current", "page");
       $("tab-map").removeAttribute("aria-current");
     } else {
+      previewLocation();
       records.render();
       $("tab-map").setAttribute("aria-current", "page");
       $("tab-chat").removeAttribute("aria-current");
@@ -465,10 +452,11 @@
   // =========================================================================
   // TELEMETRY & LIVE HR DEMO SLIDER
   // =========================================================================
-  hrTrigger.onclick = () => {
-    hrPopover.hidden = !hrPopover.hidden;
-    hrTrigger.setAttribute("aria-expanded", String(!hrPopover.hidden));
-  };
+  function setMonitorMenu(open) {
+    hrPopover.hidden = !open;
+    hrTrigger.setAttribute("aria-expanded", String(open));
+  }
+  hrTrigger.onclick = () => setMonitorMenu(hrPopover.hidden);
   const sensorBuildHint = "On your iPhone, open TestFlight → David Run Coach. Install build 2 or later, then tap Open to pair your monitor.";
   const hasSensors = Boolean(window.webkit?.messageHandlers?.sensors);
   if (!hasSensors) {
@@ -518,7 +506,7 @@
 
   function updatePlanCopy() {
     $("home-subcopy").textContent = `Easy ${minutes} min when you’re ready.`;
-    $("map-plan-minutes").textContent = `${minutes} min`;
+    $("map-plan-minutes").textContent = `${minutes} min planned`;
   }
 
   function selectCoach(
@@ -1108,8 +1096,7 @@
     showError("");
     player.unlock();
     if (!hrPopover.hidden) {
-      hrPopover.hidden = true;
-      hrTrigger.setAttribute("aria-expanded", "false");
+      setMonitorMenu(false);
     }
 
     let optimisticShown = false;
@@ -1236,7 +1223,6 @@
           appearance,
           voiceStyle: selectedStyleId,
           gradiumVoiceId: chosenStyle?.voiceId || null,
-          generateClip: true,
         }),
       });
       const data = await response.json();
@@ -1325,7 +1311,7 @@
     $("custom-name").focus();
   }
 
-  $("home-picker").onclick = orb.onclick = $("name-picker").onclick = openPicker;
+  $("home-picker").onclick = $("name-picker").onclick = openPicker;
   $("home-profile-btn").onclick = openProfile;
   $("session-profile-btn").onclick = openProfile;
   $("close-profile").onclick = () => profileSheet.close();
@@ -1337,8 +1323,7 @@
     profileSheet.close();
     showView("session");
     showTab("chat");
-    hrPopover.hidden = false;
-    hrTrigger.setAttribute("aria-expanded", "true");
+    setMonitorMenu(true);
     pairMonitor();
   };
 
@@ -1383,28 +1368,22 @@
   });
 
   $("message").oninput = syncControls;
-  mic.onclick = () => {
+  mic.onclick = orb.onclick = () => {
     showError("");
     if (voiceState !== "off") {
       voice.stop();
     } else if (!sending) {
-      muted = false;
       if (nativeVoice) player.suspend().then(() => { if (voiceState === "off") voice.start(); });
       else { player.stop(); voice.start(); }
     }
   };
 
-  $("voice-mute").onclick = () => {
-    if (voiceState !== "off") {
-      voice.stop();
-      return;
-    }
-    muted = !muted;
-    if (muted) {
-      player.stop();
-      clearPreviewPlayingState();
-    }
-    syncVoiceStatusUI();
+  const spokenReplies = $("spoken-replies");
+  spokenReplies.checked = !muted;
+  spokenReplies.onchange = () => {
+    muted = !spokenReplies.checked;
+    localStorage.setItem("david-spoken-replies", muted ? "off" : "on");
+    if (muted && voiceState === "off") player.stop();
   };
 
   $("composer").onsubmit = async (event) => {
@@ -1439,9 +1418,26 @@
   // WORKOUT TIMER & MAP TAB
   // =========================================================================
   let lastCueAt = 0;
-  let restored = false,
-    lastFinished = null,
-    manualSport = false;
+  let restored = false, lastFinished = null;
+  let previewFix = null, locating = false, previewStatus = "Locating you…";
+  let plannedRoute = [];
+  function previewLocation() {
+    if (workout || locating || (previewFix && Date.now() - previewFix.at < 60000)) return;
+    if (!navigator.geolocation) { previewStatus = "Location unavailable."; return; }
+    locating = true;
+    previewStatus = "Locating you…";
+    navigator.geolocation.getCurrentPosition(pos => {
+      locating = false;
+      previewFix = { coordinates: [pos.coords.latitude, pos.coords.longitude], at: pos.timestamp };
+      previewStatus = "";
+      records.render();
+    }, error => {
+      locating = false;
+      previewFix = null;
+      previewStatus = error.code === 1 ? "Allow location to see your position." : "Waiting for a GPS signal…";
+      records.render();
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  }
   const records = workoutClient({
     onChange: renderRecorded,
     onError: showError,
@@ -1467,39 +1463,47 @@
     window.davidGradiumReady = data.gradium;
     const w = data.workout;
     workout = w && w.status !== "finished" ? w : null;
-    const hr =
-      sensor.latestHr && sensor.latestHr.at > (w?.latestHr?.at || 0)
-        ? sensor.latestHr
-        : w?.latestHr;
-    liveHr =
-      hr && (hr === sensor.latestHr || workout?.status === "active") && Date.now() - hr.at < 15000
-        ? hr.value
-        : null;
-    $("bpm").textContent = liveHr ?? "—";
-    $("sensor-status").textContent = hasSensors ? (sensor.deviceStatus || "No reading yet") : sensorBuildHint;
-    $("profile-watch-status").textContent = liveHr
-      ? liveHr + " bpm"
+    const hr = sensor.native ? sensor.latestHr : workout?.status === "active" && w.latestHr;
+    liveHr = hr && Date.now() - hr.at < 15000 ? hr.value : null;
+    const connected = sensor.monitorConnected;
+    if (connected && !hrTrigger.classList.contains("is-connected")) {
+      const restoreFocus = hrPopover.contains(document.activeElement);
+      setMonitorMenu(false);
+      if (restoreFocus) hrTrigger.focus();
+    }
+    hrTrigger.classList.toggle("is-connected", connected);
+    const monitorStatus = connected
+      ? (liveHr ? "Connected · " + liveHr + " bpm" : "Connected · waiting for a reading")
       : sensor.deviceStatus || "Disconnected";
+    hrTrigger.setAttribute("aria-label", "Heart rate monitor, " + monitorStatus.replace(" bpm", " beats per minute"));
+    $("bpm").textContent = liveHr ?? "—";
+    $("sensor-status").textContent = hasSensors ? monitorStatus : sensorBuildHint;
+    $("pair-hr").hidden = !hasSensors || connected;
+    $("profile-hr-demo").hidden = connected;
+    $("profile-watch-status").textContent = monitorStatus;
     $("profile-voice-status").textContent = data.gradium
       ? "Gradium · " + resolveVoiceName(currentCoach())
       : "Unavailable";
-    $("sport").disabled = Boolean(workout);
+    plannedRoute = sensor.route;
     if (workout) $("sport").value = w.sport;
-    else if (!manualSport && sensor.motion) $("sport").value = sensor.motion;
-    $("run-state").textContent = workout
-      ? w.status === "paused"
-        ? "Paused"
-        : "Recording"
-      : sensor.motion
-        ? "Detected " + sensor.motion
-        : "Ready";
+    const ride = $("sport").value === "ride";
+    const sportName = ride ? "ride" : "run";
+    const paused = workout?.status === "paused";
+    $("map-title").textContent = workout ? (ride ? "Your ride" : "Your run") : "Ready to " + sportName;
+    $("sport").hidden = Boolean(workout);
+    $("run-state").hidden = !workout;
+    $("run-state").textContent = paused ? "Paused" : "Recording";
     $("open-map").hidden = !sensor.native;
-    $("detect-activity").hidden = !sensor.native || Boolean(workout);
+    $("open-map").textContent = plannedRoute.length ? "Edit route" : "Plan a route";
+    $("map-plan-minutes").hidden = !data.plan;
+    $("map-start").textContent = "Start " + sportName;
     $("map-start").hidden = Boolean(workout);
-    $("pause").hidden = $("finish").hidden = !workout;
-    for (const btn of ["map-start", "pause", "finish"])
-      $(btn).disabled = sensor.busy;
-    $("pause").textContent = w?.status === "paused" ? "Resume" : "Pause";
+    $("pause").hidden = !workout;
+    $("finish").hidden = !paused;
+    document.querySelector(".map-metrics").hidden = !workout;
+    for (const btn of ["map-start", "pause", "finish"]) $(btn).disabled = sensor.busy;
+    $("pause").textContent = (paused ? "Resume " : "Pause ") + sportName;
+    $("finish").textContent = "Finish " + sportName;
     $("elapsed").textContent = clock(elapsed(w));
     $("distance").textContent = w?.track.length
       ? (w.distanceM / 1000).toFixed(2) + " km"
@@ -1508,20 +1512,20 @@
     const recordedSpeed = w?.speed.at(-1);
     const speed = fix?.speed != null && fix.at >= (recordedSpeed?.[0] || 0) ? [fix.at, fix.speed] : recordedSpeed;
     const fresh = speed && w?.status === "active" && Date.now() - speed[0] < 15000;
-    const ride = (w?.sport || $("sport").value) === "ride";
     const kmh = fresh ? (speed[1] * 3.6).toFixed(1) : null;
     $("pace").textContent = ride ? kmh ?? "—" : fresh && speed[1] > 0.3 ? clock(Math.round(1000 / speed[1])) : "—";
     $("pace-unit").textContent = ride ? "km/h" : "/km";
     $("run-speed").hidden = ride || !fresh;
-    $("run-speed").textContent = fresh ? kmh + " km/h · " : "";
-    const points = [...(w?.track || [])];
-    if (fix && (points.at(-1)?.[0] !== fix.lat || points.at(-1)?.[1] !== fix.lon)) points.push([fix.lat, fix.lon]);
+    $("run-speed").textContent = fresh ? " · " + kmh + " km/h" : "";
+    const points = workout ? [...w.track] : [];
+    if (workout && fix && (points.at(-1)?.[0] !== fix.lat || points.at(-1)?.[1] !== fix.lon)) points.push([fix.lat, fix.lon]);
+    const preview = !workout && previewFix ? previewFix.coordinates : null;
     const gpsMessage = workout?.status === "active"
       ? sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see your map and speed." : !fresh ? "Waiting for a current speed reading…" : "")
-      : "";
+      : workout ? (points.length || plannedRoute.length ? "" : "No GPS points recorded yet.") : (preview || plannedRoute.length ? "" : previewStatus);
     $("gps-status").textContent = gpsMessage;
     $("gps-status").hidden = !gpsMessage;
-    if (!$("map").hidden) drawTrack(points);
+    if (!$("map").hidden) drawTrack(points, plannedRoute, preview);
     if (
       workout?.status === "active" &&
       !muted &&
@@ -1597,13 +1601,9 @@
   }
   const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
   window.addEventListener("resize", () => records.render());
-  $("detect-activity").onclick = () => {
-    manualSport = false;
-    records.post("detect");
-    $("run-state").textContent = "Detecting movement";
-  };
   $("sport").onchange = () => {
-    manualSport = true;
+    records.setRoute([]);
+    records.render();
   };
   $("map-start").onclick = () => records.action("start", $("sport").value);
   $("pause").onclick = () =>
@@ -1617,7 +1617,8 @@
   };
   $("open-map").onclick = () =>
     records.post("map", {
-      track: records.data?.workout?.track || [],
+      track: workout?.track || [],
+      route: plannedRoute,
       sport: $("sport").value,
     });
   setInterval(() => {
