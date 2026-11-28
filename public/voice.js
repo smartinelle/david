@@ -6,7 +6,7 @@ function createAudioContext() {
   return Ctx ? new Ctx() : null;
 }
 
-function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
+function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
   let ctx = null;
   let activeSource = null;
   let activeController = null;
@@ -64,81 +64,8 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
       }
       activeSource = null;
     }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
-      }
-    }
     stopMeter();
     setSpeaking(false);
-  }
-
-  function fallbackSpeechSynthesis(text, jobId, externalSignal) {
-    return new Promise((resolve) => {
-      if (
-        typeof window === "undefined" ||
-        !("speechSynthesis" in window) ||
-        !text
-      ) {
-        resolve({ source: "none" });
-        return;
-      }
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        let settled = false;
-        let pulsePhase = 0;
-
-        const finish = (source) => {
-          if (settled) return;
-          settled = true;
-          if (externalSignal) {
-            externalSignal.removeEventListener("abort", onAbort);
-          }
-          if (jobId === activeJobId) {
-            stopMeter();
-            setSpeaking(false);
-          }
-          resolve({ source });
-        };
-
-        const onAbort = () => {
-          try {
-            window.speechSynthesis.cancel();
-          } catch {
-            // Ignore
-          }
-          finish("aborted");
-        };
-
-        if (externalSignal) {
-          if (externalSignal.aborted) {
-            finish("aborted");
-            return;
-          }
-          externalSignal.addEventListener("abort", onAbort, { once: true });
-        }
-
-        const tick = () => {
-          if (settled || jobId !== activeJobId) return;
-          pulsePhase += 0.16;
-          emitAmp(0.22 + 0.18 * Math.abs(Math.sin(pulsePhase)));
-          rafId = requestAnimationFrame(tick);
-        };
-
-        setSpeaking(true);
-        tick();
-        utter.onend = () => finish("fallback");
-        utter.onerror = () => finish("fallback-error");
-        window.speechSynthesis.speak(utter);
-      } catch {
-        stopMeter();
-        setSpeaking(false);
-        resolve({ source: "none" });
-      }
-    });
   }
 
   async function speak({ text, voiceId, style, coach, signal } = {}) {
@@ -156,9 +83,8 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
       signal.addEventListener("abort", onExternalAbort, { once: true });
     }
 
-    const audioCtx = ensureContext();
-
     try {
+      const audioCtx = ensureContext();
       const response = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -220,7 +146,7 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
         rafId = requestAnimationFrame(updateAmplitude);
       };
 
-      await new Promise((resolve) => {
+      await new Promise((resolve, reject) => {
         let done = false;
         const finish = () => {
           if (done) return;
@@ -237,7 +163,8 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
         try {
           sourceNode.start(0);
           updateAmplitude();
-        } catch {
+        } catch (error) {
+          reject(error);
           finish();
         }
       });
@@ -247,8 +174,8 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange } = {}) {
       if (error?.name === "AbortError" || jobId !== activeJobId) {
         return { source: "aborted" };
       }
-      // Silent fallback to browser speechSynthesis only if /api/tts fails
-      return fallbackSpeechSynthesis(cleanText, jobId, signal);
+      onError?.("Gradium audio couldn’t play. Tap Listen to retry.");
+      return { source: "unavailable" };
     } finally {
       if (signal) signal.removeEventListener("abort", onExternalAbort);
       if (activeController === controller) activeController = null;
@@ -398,7 +325,7 @@ async function streamingVoice(
 
 // Record one utterance at a time. Pause the microphone while the coach speaks via Gradium TTS.
 function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
-  const voicePlayer = player || createVoicePlayer({ onAmplitude });
+  const voicePlayer = player || createVoicePlayer({ onAmplitude, onError });
   let current = null;
 
   function emitAmp(level) {
@@ -503,7 +430,7 @@ function voiceSession({ onTurn, onState, onError, onAmplitude, player } = {}) {
         recorder.onerror = () => {
           if (current === session) {
             stop();
-            onError?.("The microphone stopped. Tap the orb to reconnect.");
+            onError?.("The microphone stopped. Tap the microphone to reconnect.");
           }
         };
 

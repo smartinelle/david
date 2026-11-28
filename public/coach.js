@@ -134,7 +134,8 @@
 
   let coaches = [...FALLBACK_COACHES];
   let voiceStyles = [...FALLBACK_VOICE_STYLES];
-  let selectedIndex = 0;
+  let preferredCoach = localStorage.getItem("david-selected-coach");
+  let selectedIndex = Math.max(0, coaches.findIndex(c => c.id === preferredCoach));
   let voiceState = "off"; // off | connecting | listen | reply
   let sending = false;
   let muted = false;
@@ -156,6 +157,7 @@
   const homeWelcomeVideo = $("home-welcome-video");
   const homeFigure = $("home-figure");
   const orb = $("orb");
+  const mic = $("composer-mic");
   const cornerCoach = $("corner-coach");
   const cornerFigure = $("corner-figure");
   const cornerVideo = $("corner-video");
@@ -221,6 +223,19 @@
 
   function showError(message) {
     $("coach-error").textContent = message || "";
+    const dialog = document.querySelector("dialog[open]");
+    if (dialog && message) {
+      let alert = dialog.querySelector(".playback-error");
+      if (!alert) {
+        alert = document.createElement("p");
+        alert.className = "coach-error playback-error";
+        alert.setAttribute("role", "alert");
+        dialog.querySelector("header")?.after(alert);
+      }
+      alert.textContent = message;
+    } else if (!message) {
+      document.querySelectorAll(".playback-error").forEach(el => el.remove());
+    }
   }
 
   function setAmplitude(level) {
@@ -233,6 +248,7 @@
   // Shared Gradium TTS player driving both orb & corner Funko Pop amplitude
   const player = createVoicePlayer({
     onAmplitude: setAmplitude,
+    onError: showError,
     onSpeakingChange(isSpeaking) {
       orb.classList.toggle("is-speaking", isSpeaking);
       cornerCoach.classList.toggle("is-speaking", isSpeaking);
@@ -251,18 +267,18 @@
     onState(nextState) {
       voiceState = nextState;
       const isLive = voiceState !== "off";
-      orb.setAttribute("aria-pressed", String(isLive));
-      orb.setAttribute(
-        "aria-label",
-        isLive ? "End live voice session" : "Start live voice session",
-      );
+      const label = isLive ? "End live voice session" : "Start live voice session";
+      mic.setAttribute("aria-pressed", String(isLive));
+      mic.setAttribute("aria-label", label);
+      orb.classList.toggle("is-live", isLive);
+      mic.title = label;
       orb.classList.toggle("is-reply", voiceState === "reply");
       $("status").textContent =
         {
           off: "Voice off",
           connecting: "Connecting microphone",
           listen: "Listening",
-          reply: "Speaking",
+          reply: "Preparing reply",
         }[voiceState] || "";
       syncVoiceStatusUI();
       syncControls();
@@ -279,18 +295,21 @@
     if (voiceState === "connecting") {
       statusWrap.classList.add("is-live");
       statusText.textContent = "Connecting…";
+    } else if (isSpeaking) {
+      statusWrap.classList.add("is-live");
+      statusText.textContent = "Speaking";
     } else if (voiceState === "listen") {
       statusWrap.classList.add("is-live");
       statusText.textContent = "Listening";
-    } else if (voiceState === "reply" || isSpeaking) {
+    } else if (voiceState === "reply") {
       statusWrap.classList.add("is-live");
-      statusText.textContent = "Speaking";
+      statusText.textContent = "Thinking…";
     } else if (muted) {
       statusWrap.classList.remove("is-live");
       statusText.textContent = "Muted";
     } else {
       statusWrap.classList.remove("is-live");
-      statusText.textContent = "Tap orb to talk";
+      statusText.textContent = "Ready";
     }
 
     if (isLive) {
@@ -309,7 +328,8 @@
     const isLive = voiceState !== "off";
     $("send-btn").disabled = sending || isLive;
     $("message").disabled = isLive;
-    orb.disabled = sending && !isLive;
+    mic.disabled = sending && !isLive;
+    $("send-btn").hidden = isLive || !$("message").value.trim();
     document.querySelectorAll(".prompt-pill").forEach((btn) => {
       btn.disabled = sending || isLive;
     });
@@ -394,6 +414,7 @@
     viewHome.hidden = !isHome;
     viewSession.hidden = isHome;
     if (isHome) {
+      voice.stop();
       hrPopover.hidden = true;
       hrTrigger.setAttribute("aria-expanded", "false");
     }
@@ -427,10 +448,26 @@
     hrPopover.hidden = !hrPopover.hidden;
     hrTrigger.setAttribute("aria-expanded", String(!hrPopover.hidden));
   };
+  const sensorBuildHint = "On your iPhone, open TestFlight → David Run Coach. Install build 2 or later, then tap Open to pair your monitor.";
+  const hasSensors = Boolean(window.webkit?.messageHandlers?.sensors);
+  if (!hasSensors) {
+    $("pair-hr").hidden = true;
+    $("sensor-status").textContent = sensorBuildHint;
+  }
   $("pair-hr").onclick = () => pairMonitor();
-  function pairMonitor() {
-    if (window.webkit?.messageHandlers?.sensors) records.post("pair");
-    else showError("Bluetooth pairing needs the sensor-enabled iPhone build.");
+  async function pairMonitor() {
+    const status = $("sensor-status");
+    if (!window.webkit?.messageHandlers?.sensors) {
+      status.textContent = sensorBuildHint;
+      return;
+    }
+    try {
+      if (!records.data) await records.refresh();
+      status.textContent = "Searching for heart rate monitors…";
+      records.post("pair");
+    } catch {
+      status.textContent = "Could not load your session. Check your connection and try again.";
+    }
   }
 
   // =========================================================================
@@ -470,6 +507,10 @@
     clearReactionVideo();
     selectedIndex = Math.max(0, Math.min(index, coaches.length - 1));
     const c = currentCoach();
+    if (previewReveal) {
+      preferredCoach = c.id;
+      localStorage.setItem("david-selected-coach", c.id);
+    }
     showError("");
 
     const hue = Number.isFinite(c.hue)
@@ -496,8 +537,8 @@
     $("profile-coach-name").textContent = c.name;
     $("profile-coach-role").textContent = coachSubtitle(c);
     $("profile-voice-status").textContent = records.data?.gradium
-      ? resolveVoiceName(c)
-      : "Device voice";
+      ? "Gradium · " + resolveVoiceName(c)
+      : records.data ? "Unavailable" : "Checking…";
 
     // Live session sync
     $("name").textContent = c.name;
@@ -515,7 +556,7 @@
     }
 
     [...$("roster").children].forEach((card, k) => {
-      card.setAttribute("aria-pressed", String(k === selectedIndex));
+      card.querySelector(".choose-character").setAttribute("aria-pressed", String(k === selectedIndex));
     });
 
     if (previewReveal) {
@@ -606,6 +647,7 @@
     activePreviewKey = key;
     button.classList.add("is-playing");
     setPreviewButtonPlaying(button, playingLabel);
+    showError("");
     await player.speak(payload);
     if (activePreviewKey === key) {
       button.classList.remove("is-playing");
@@ -621,9 +663,11 @@
     coaches.forEach((c, idx) => {
       const card = document.createElement("div");
       card.className = "coach-card";
-      card.setAttribute("role", "button");
-      card.setAttribute("tabindex", "0");
-      card.setAttribute("aria-pressed", String(idx === selectedIndex));
+      const choose = document.createElement("button");
+      choose.type = "button";
+      choose.className = "choose-character";
+      choose.setAttribute("aria-label", "Choose " + c.name);
+      choose.setAttribute("aria-pressed", String(idx === selectedIndex));
 
       const check = document.createElement("span");
       check.className = "coach-card-check";
@@ -689,16 +733,10 @@
         selectCoach(idx, { previewReveal: true });
       };
 
-      card.onclick = activateCard;
-      card.onkeydown = (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          activateCard();
-        }
-      };
-
-      body.append(meta, previewBtn);
-      card.append(check, portraitWrap, body);
+      choose.onclick = activateCard;
+      choose.append(check, portraitWrap, meta);
+      body.append(previewBtn);
+      card.append(choose, body);
       rosterEl.append(card);
     });
   }
@@ -783,7 +821,7 @@
       if (!res.ok) throw new Error("Failed to load coaches");
       const data = await res.json();
       if (Array.isArray(data.coaches) && data.coaches.length > 0) {
-        const previousId = currentCoach()?.id || "david";
+        const previousId = preferredCoach || currentCoach()?.id || "david";
         coaches = data.coaches;
         const found = coaches.findIndex((c) => c.id === previousId);
         selectedIndex = found >= 0 ? found : 0;
@@ -945,16 +983,25 @@
       const foot = document.createElement("div");
       foot.className = "chart-card-foot";
       const sub = document.createElement("span");
-      if (turn.chart.illustration) {
-        const art = document.createElement("div");
-        art.style.maxWidth = "72px";
-        if (mountSafeSvg(art, turn.chart.illustration)) head.prepend(art);
+      function updateChartArt(chart) {
+        if (chart.illustration) {
+          const art = document.createElement("div");
+          art.style.maxWidth = "72px";
+          if (mountSafeSvg(art, chart.illustration)) head.prepend(art);
+        }
+        const source = chart.source === "espresso" ? "F13 Espresso" : "Telemetry";
+        sub.textContent = (chart.subtitle || "Recorded workout") + " · " + source;
       }
-      const sourceLabel =
-        turn.chart.source === "espresso" ? "F13 Espresso" : "Telemetry";
-      sub.textContent = turn.chart.subtitle
-        ? `${turn.chart.subtitle} · ${sourceLabel}`
-        : `Recorded workout · ${sourceLabel}`;
+      updateChartArt(turn.chart);
+      if (mounted && turn.chart.illustrationTurnId) {
+        fetch("/api/turn", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "illustrate", turnId: turn.chart.illustrationTurnId }),
+        }).then(async response => {
+          if (response.ok) updateChartArt(await response.json());
+        }).catch(() => {}); // The measured graph is already visible.
+      }
       foot.append(sub);
 
       if (mounted) {
@@ -1048,13 +1095,14 @@
 
     try {
       const coach = currentCoach();
-      if (workout) await records.sync().catch(() => {});
+      if (workout) await records.flushSamples().catch(() => {});
       const response = await fetch("/api/turn", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...input,
           coach: coach.id,
+          deferIllustration: true,
           turnId: crypto.randomUUID(),
         }),
         signal,
@@ -1089,7 +1137,7 @@
         playReactionClip(turn.reactionClip, turn.reaction);
       }
 
-      if (voiceState === "off" && !muted && turn.reply) {
+      if (voiceState === "off" && !muted && turn.reply && currentCoach().id === coach.id) {
         player.speak({
           text: turn.reply,
           voiceId: turn.voiceId || coach.voiceId,
@@ -1230,11 +1278,12 @@
   }
 
   function openPicker() {
-    player.unlock();
+    voice.stop();
+    player.stop();
     profileSheet.close();
     pickerSheet.showModal();
     const activeCard = $("roster").children[selectedIndex];
-    if (activeCard) activeCard.focus();
+    activeCard?.querySelector(".choose-character")?.focus();
   }
 
   function openCreate(returnTo = "picker") {
@@ -1247,6 +1296,7 @@
     $("custom-name").focus();
   }
 
+  $("home-picker").onclick = orb.onclick = $("name-picker").onclick = openPicker;
   $("home-profile-btn").onclick = openProfile;
   $("session-profile-btn").onclick = openProfile;
   $("close-profile").onclick = () => profileSheet.close();
@@ -1303,13 +1353,15 @@
     });
   });
 
-  orb.onclick = () => {
+  $("message").oninput = syncControls;
+  mic.onclick = () => {
     showError("");
     player.unlock();
     if (voiceState !== "off") {
       voice.stop();
     } else if (!sending) {
       muted = false;
+      player.stop();
       voice.start();
     }
   };
@@ -1396,13 +1448,13 @@
         ? hr.value
         : null;
     $("bpm").textContent = liveHr ?? "—";
-    $("sensor-status").textContent = sensor.deviceStatus || "No reading yet";
+    $("sensor-status").textContent = hasSensors ? (sensor.deviceStatus || "No reading yet") : sensorBuildHint;
     $("profile-watch-status").textContent = liveHr
       ? liveHr + " bpm"
       : sensor.deviceStatus || "Disconnected";
     $("profile-voice-status").textContent = data.gradium
-      ? resolveVoiceName(currentCoach())
-      : "Device voice";
+      ? "Gradium · " + resolveVoiceName(currentCoach())
+      : "Unavailable";
     $("sport").disabled = Boolean(workout);
     if (workout) $("sport").value = w.sport;
     else if (!manualSport && sensor.motion) $("sport").value = sensor.motion;
@@ -1562,7 +1614,7 @@
   // =========================================================================
   renderRoster();
   renderVoiceStyles();
-  selectCoach(0, { previewReveal: false });
+  selectCoach(selectedIndex, { previewReveal: false });
   updatePlanCopy();
   syncVoiceStatusUI();
   syncControls();

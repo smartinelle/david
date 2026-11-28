@@ -1,7 +1,7 @@
 import { thin } from "./workouts.mjs";
 import { generateEspressoSvg } from "./espresso.mjs";
 
-export async function rideChart(metric, workout, weekly, windowSeconds = 0) {
+export async function rideChart(metric, workout, weekly, windowSeconds = 0, illustrationTurnId = null) {
   const isHr = metric === "hr_comparison",
     isWeek = metric === "weekly_distance";
   const unit = isWeek ? "km" : isHr ? "bpm" : "km/h";
@@ -84,28 +84,15 @@ export async function rideChart(metric, workout, weekly, windowSeconds = 0) {
     unit +
     " · " +
     (isWeek ? "Recorded workouts" : "Recorded samples");
-  // Let Espresso illustrate the metric. Numerical geometry and labels always come from the stored series.
-  let art = null;
-  if (process.env.F13_API_KEY || process.env.ESPRESSO_API_KEY) {
-    art = await generateEspressoSvg({
-      measuredPrompt:
-        "A compact orange illustrated sparkline of " +
-        title +
-        " in " +
-        unit +
-        " using these measured (time,value) samples: " +
-        JSON.stringify(thin(reduced, 12)) +
-        ". Use a tiny sports illustration integrated into the sparkline. No words, axes or labels.",
-      title,
-      metric,
-    });
-  }
-  return {
-    metric,
-    title,
-    subtitle,
-    svg: exact,
-    illustration: art?.source === "espresso" ? art.svg : null,
-    source: art?.source === "espresso" ? "espresso" : "recorded",
-  };
+  const chart = { metric, title, subtitle, svg: exact, illustration: null, source: "recorded" };
+  if (!process.env.F13_API_KEY && !process.env.ESPRESSO_API_KEY) return chart;
+  chart.artPrompt = `A compact orange illustrated sparkline of ${title} in ${unit} using these measured (time,value) samples: ${JSON.stringify(thin(reduced, 12))}. Use a tiny sports illustration integrated into the sparkline. No words, axes or labels.`;
+  if (illustrationTurnId) return { ...chart, illustrationTurnId };
+  return illustrateChart(chart);
+}
+
+export async function illustrateChart({ artPrompt, illustrationTurnId, ...chart }) {
+  const art = await generateEspressoSvg({ measuredPrompt: artPrompt, title: chart.title, metric: chart.metric });
+  if (art.source === "espresso") return { ...chart, illustration: art.svg, source: "espresso" };
+  return chart;
 }

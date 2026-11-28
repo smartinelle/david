@@ -1,6 +1,6 @@
 import { getCoach, listCoaches } from "./coaches.mjs";
-import { rideChart } from "./ride-chart.mjs";
-import { stateFor, saveTurn, cachedTurn, thin } from "./workouts.mjs";
+import { rideChart, illustrateChart } from "./ride-chart.mjs";
+import { stateFor, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
 
@@ -72,7 +72,7 @@ const schema = {
     },
     visual: {
       type: "OBJECT",
-      required: ["needed", "title", "prompt", "metric"],
+      required: ["needed"],
       properties: {
         windowSeconds: {
           type: "INTEGER",
@@ -84,20 +84,10 @@ const schema = {
           description:
             "True ONLY when the runner explicitly asks for a chart/graph OR asks a question about their heart rate, pace, weekly distance, or recovery vs normal/baseline. Must be FALSE for greetings, casual check-ins, or simple workout duration/planning requests.",
         },
-        title: {
-          type: "STRING",
-          description:
-            "Short crisp chart card title (3–6 words), e.g. 'Heart Rate vs Normal'.",
-        },
-        prompt: {
-          type: "STRING",
-          description:
-            "Concise description of what the SVG chart should compare.",
-        },
         metric: {
           type: "STRING",
           enum: ["hr_comparison", "pace_trend", "weekly_distance", "recovery"],
-          description: "Which telemetry dataset to visualize.",
+          description: "Required when needed is true. Choose the dataset for this graph.",
         },
       },
     },
@@ -125,6 +115,14 @@ export async function coachTurn(input, athlete) {
     throw new CoachError(400, "Malformed turn request.");
   }
 
+  if (input.action === "illustrate") {
+    const existing = await cachedTurn(athlete, input.turnId);
+    if (!existing?.chart) throw new CoachError(404, "Chart unavailable.");
+    if (!existing.chart.illustrationTurnId) return existing.chart;
+    const chart = await illustrateChart(existing.chart);
+    return saveChart(athlete, input.turnId, chart);
+  }
+
   const requestedCoach = input.coach || input.coachId || "david";
   const coach = lookupCoach(requestedCoach) || listCoaches()[0];
   if (!coach) {
@@ -135,7 +133,7 @@ export async function coachTurn(input, athlete) {
   const id = input.turnId || randomUUID();
   const existing = await cachedTurn(athlete, id);
   if (existing) return existing;
-  const state = await stateFor(athlete);
+  const state = await stateFor(athlete, { forCoach: true });
   const history = state.turns.slice(-6).flatMap((t) => [
     { role: "user", text: t.message },
     { role: "model", text: t.answer.reply },
@@ -285,6 +283,7 @@ export async function coachTurn(input, athlete) {
         w,
         state.weekly,
         Math.min(86400, Math.max(0, Number(rawVisual.windowSeconds) || 0)),
+        input.deferIllustration === true ? id : null,
       )
     : null;
   const reaction = VALID_REACTIONS.has(turn.reaction) ? turn.reaction : "none";

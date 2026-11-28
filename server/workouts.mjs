@@ -78,11 +78,13 @@ async function planFor(c, athlete) {
     ? { minutes: a.planMinutes, steps: a.planSteps || [], description: a.reply }
     : null;
 }
-export async function stateFor(athlete) {
+export async function stateFor(athlete, { forCoach = false } = {}) {
   await init();
   const [turns, workouts, plan, days] = await Promise.all([
     pool.query(
-      "SELECT message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
+      forCoach
+        ? "SELECT message,jsonb_build_object('reply',answer->'reply') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
+        : "SELECT message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
       [athlete],
     ),
     pool.query(
@@ -305,9 +307,17 @@ export async function cachedTurn(athlete, id) {
   ).rows[0]?.answer;
 }
 export async function saveTurn(athlete, id, message, answer, workout) {
-  await pool.query(
+  const inserted = await pool.query(
     "INSERT INTO david_turns(athlete,id,message,answer,workout_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
     [athlete, id, message, answer, workout],
   );
-  return cachedTurn(athlete, id);
+  return inserted.rowCount ? answer : cachedTurn(athlete, id);
+}
+
+export async function saveChart(athlete, id, chart) {
+  const updated = await pool.query(
+    "UPDATE david_turns SET answer=jsonb_set(answer,'{chart}',$3::jsonb) WHERE athlete=$1 AND id=$2::uuid AND answer->'chart'->>'illustrationTurnId'=($2::uuid)::text",
+    [athlete, id, JSON.stringify(chart)],
+  );
+  return updated.rowCount ? chart : (await cachedTurn(athlete, id))?.chart;
 }

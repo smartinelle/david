@@ -475,13 +475,13 @@ button:disabled {
     border-color 160ms ease;
 }
 
-.orb[aria-pressed="true"]::before,
+.orb.is-live::before,
 .orb.is-speaking::before {
   border-color: hsl(var(--coach-h), 86%, 48%);
   border-width: 2px;
 }
 
-.orb[aria-pressed="true"]::after {
+.orb.is-live::after {
   content: "";
   position: absolute;
   inset: -4px;
@@ -891,6 +891,22 @@ button:disabled {
 .composer input::placeholder {
   color: var(--color-ink-muted);
 }
+
+.composer-mic {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-ink);
+}
+.composer-mic svg { width: 22px; height: 22px; }
+.composer-mic .stop-glyph,
+.composer-mic[aria-pressed="true"] .mic-glyph { display: none; }
+.composer-mic[aria-pressed="true"] .stop-glyph { display: block; }
+.composer-mic[aria-pressed="true"] { color: var(--coach-accent); }
+.composer-mic:disabled { opacity: 0.35; }
 
 .send-btn {
   width: 34px;
@@ -1328,7 +1344,7 @@ button:disabled {
   border-color: var(--color-border-strong);
 }
 
-.coach-card[aria-pressed="true"] {
+.coach-card:has(.choose-character[aria-pressed="true"]) {
   border-color: var(--color-accent);
 }
 
@@ -1346,7 +1362,7 @@ button:disabled {
   place-items: center;
 }
 
-.coach-card[aria-pressed="true"] .coach-card-check {
+.choose-character[aria-pressed="true"] .coach-card-check {
   display: grid;
 }
 
@@ -1382,6 +1398,12 @@ button:disabled {
   flex: 1;
 }
 
+.choose-character { display: flex; flex-direction: column; width: 100%; padding: 0; text-align: left; background: transparent; }
+.choose-character .coach-card-portrait { width: 100%; }
+.choose-character .coach-card-meta { padding: 8px 10px 0; }
+.choose-home { margin-right: auto; padding: 8px 12px; border-radius: var(--radius-pill); background: var(--color-surface); font: inherit; }
+#name-picker { padding: 0; font: inherit; color: inherit; background: transparent; }
+#name-picker span[aria-hidden] { font-size: 0.65em; }
 .coach-card-meta {
   min-height: 36px;
 }
@@ -1743,7 +1765,7 @@ button:disabled {
     transform: none !important;
   }
 
-  .orb[aria-pressed="true"]::before {
+  .orb.is-live::before {
     border-width: 2.5px;
   }
 }

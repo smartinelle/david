@@ -15,6 +15,7 @@
         <!-- SCREEN 01: HOME (OPEN UNBOXED CANVAS) -->
         <section id="view-home" class="home-view" aria-label="Home">
           <header class="home-topbar">
+            <button type="button" class="choose-home" id="home-picker" aria-haspopup="dialog">Choose coach</button>
             <button
               type="button"
               class="circle-btn circle-btn-home-profile"
@@ -207,16 +208,16 @@
                 type="button"
                 class="orb"
                 id="orb"
-                aria-label="Start voice session"
-                aria-pressed="false"
+                aria-label="Choose coach"
+                aria-haspopup="dialog"
               >
                 <span class="orb-core" aria-hidden="true"></span>
                 <img id="portrait" src="assets/coaches/david-face.png" alt="" />
               </button>
               <div class="identity-meta">
-                <h2 class="identity-name" id="name">David</h2>
+                <h2 class="identity-name"><button type="button" id="name-picker" aria-haspopup="dialog"><span id="name">David</span> <span aria-hidden="true">⌄</span></button></h2>
                 <p class="voice-status" id="voice-status">
-                  <span id="voice-status-text">Tap orb to talk</span>
+                  <span id="voice-status-text">Ready</span>
                 </p>
               </div>
             </div>
@@ -307,6 +308,16 @@
               aria-label="Message coach"
               placeholder="Message David..."
             />
+            <button type="button" id="composer-mic" class="composer-mic"
+              aria-label="Start live voice session" aria-pressed="false" title="Start live voice session">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <g class="mic-glyph" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                  <rect x="9" y="3" width="6" height="11" rx="3"/>
+                  <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/>
+                </g>
+                <rect class="stop-glyph" x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>
+              </svg>
+            </button>
             <button
               type="submit"
               class="send-btn"
@@ -465,7 +476,7 @@
           <div class="conn-row">
             <span class="conn-label">Live voice</span>
             <span class="conn-val" id="profile-voice-status"
-              >Device voice</span
+              >Checking…</span
             >
           </div>
 

@@ -196,10 +196,13 @@ function workoutClient({ onChange, onError }) {
       post("flush");
     });
   }
-  async function sync() {
-    if (!owner) return refresh();
+  async function flushSamples() {
     post("flush");
     await drain();
+  }
+  async function sync() {
+    if (!owner) return refresh();
+    await flushSamples();
     return refresh();
   }
   let polling = false;
@@ -222,6 +225,7 @@ function workoutClient({ onChange, onError }) {
   return {
     refresh,
     sync,
+    flushSamples,
     action,
     post,
     get data() {

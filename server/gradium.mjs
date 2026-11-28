@@ -228,8 +228,8 @@ export async function synthesizeSpeech({
     body: JSON.stringify(body),
   });
 
-  // If json_config or a custom voice fails with 4xx, retry once with default Garrett voice and clean body
-  if (!res.ok && res.status >= 400 && res.status < 500) {
+  // Some voices reject style settings. Retry the same voice without those settings.
+  if (res.status === 400 || res.status === 422) {
     res = await fetch(`${GRADIUM_API_BASE}/speech/tts`, {
       method: "POST",
       redirect: "error",
@@ -240,7 +240,7 @@ export async function synthesizeSpeech({
       },
       body: JSON.stringify({
         text: cleanText,
-        voice_id: VOICE_STYLES[0].voiceId,
+        voice_id: resolved.voiceId,
         model_name: "default",
         output_format: format,
         only_audio: true,
