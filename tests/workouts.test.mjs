@@ -41,7 +41,7 @@ test(
       speed: 7,
       accuracy: 4,
     }));
-    await changeWorkout(a, { id, action: "samples", points });
+    await changeWorkout(a, { id, action: "samples", points: [{...points[0], id: randomUUID(), at: t - 60000}, ...points] });
     await changeWorkout(a, { id, action: "samples", points });
     await assert.rejects(changeWorkout(b, { id, action: "samples", points }), {
       status: 404,
@@ -82,7 +82,7 @@ test(
     assert.match(chart.subtitle, /144–146 bpm/);
     assert.match(chart.svg, /<circle/);
     const delayed = { ...points[1], id: randomUUID(), at: t + 800, lat: 52.50010 };
-    await changeWorkout(a, { id, action: "samples", points: [delayed] });
+    await changeWorkout(a, { id, action: "samples", points: [delayed, {...delayed, id: randomUUID(), at: result.workout.changed + 8000}] });
     const synced = await stateFor(a);
     assert.ok(synced.workout.distanceM >= 10);
     assert.equal(synced.weekly.at(-1).km, 0.01);

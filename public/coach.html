@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=12" />
+    <link rel="stylesheet" href="coach.css?v=13" />
   </head>
   <body>
     <main class="app-frame">
@@ -42,6 +42,7 @@
           </header>
 
           <div class="hero-stage">
+            <button type="button" id="home-character" aria-label="Greet your coach">
             <video
               id="home-welcome-video"
               class="home-hero-media"
@@ -58,6 +59,8 @@
               alt="David running coach figure"
               hidden
             />
+            <img id="home-motion" alt="" hidden />
+            </button>
           </div>
 
           <div class="home-copy">
@@ -177,7 +180,7 @@
                 </div>
               </div>
               <div id="figure-slot" class="figure-slot">
-                <button type="button" class="coach-identity" id="name-picker" aria-haspopup="dialog" aria-label="Choose coach">
+                <button type="button" class="coach-identity" id="name-picker" aria-label="Greet your coach">
                   <span class="corner-coach" id="corner-coach" aria-live="off">
                     <img id="corner-figure" class="bundled-figure" src="assets/coaches/david-figure.png" alt="David coach character" />
                     <img id="conversation-motion" hidden alt="" />
@@ -223,6 +226,7 @@
                 />
               </svg>
             </button>
+            <small id="run-state" role="status" hidden></small>
           </form>
 
           <!-- MAP TAB -->
@@ -232,7 +236,7 @@
               <select id="sport" aria-label="Workout activity">
                 <option value="run">Run</option><option value="ride">Ride</option>
               </select>
-              <small id="run-state" role="status" hidden></small>
+
             </div>
             <div class="route-preview">
               <div class="map-img" id="track-map" hidden>
@@ -256,6 +260,7 @@
                 <span id="run-speed" hidden></span>
               </p>
             </div>
+            <div id="map-coach"></div>
             <div class="run-actions">
               <button type="button" class="action" id="map-start">Start run</button>
               <button type="button" class="action" id="pause" hidden>Pause run</button>
@@ -263,12 +268,18 @@
             </div>
           </section>
 
+          <section id="history-panel" class="screen history-panel" aria-labelledby="history-title" hidden>
+            <h2 id="history-title">Conversation</h2>
+            <div id="history-feed" tabindex="0" aria-label="Recent conversation"></div>
+            <p id="history-empty">Your messages will appear here.</p>
+          </section>
+
           <!-- BOTTOM TAB BAR -->
           <nav class="nav" aria-label="Views">
             <button type="button" id="tab-chat" aria-current="page">
               Coach
             </button>
-            <button type="button" id="history-open" aria-haspopup="dialog">History</button>
+            <button type="button" id="history-open">History</button>
             <button type="button" id="tab-map">Map</button>
           </nav>
 
@@ -277,14 +288,7 @@
       </article>
     </main>
 
-    <dialog class="sheet" id="history-sheet" aria-labelledby="history-title">
-      <div class="sheet-handle" aria-hidden="true"></div>
-      <header class="sheet-header"><h2 id="history-title">Conversation</h2>
-        <form method="dialog"><button class="sheet-circle-btn" aria-label="Close history">✕</button></form>
-      </header>
-      <div class="sheet-scroll" id="history-feed"></div>
-      <p id="history-empty">Your messages will appear here.</p>
-    </dialog>
+
 
     <!-- SCREEN 03: PROFILE & SETTINGS SHEET -->
     <dialog
@@ -574,8 +578,8 @@
     </dialog>
 
     <script src="voice.js?v=12"></script>
-    <script src="workout.js?v=11"></script>
+    <script src="workout.js?v=13"></script>
     <script src="track-map.js?v=6"></script>
-    <script src="coach.js?v=12"></script>
+    <script src="coach.js?v=13"></script>
   </body>
 </html>

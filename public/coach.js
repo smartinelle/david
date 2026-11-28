@@ -126,9 +126,11 @@
   let preferredCoach = localStorage.getItem("david-selected-coach");
   let selectedIndex = Math.max(0, coaches.findIndex(c => c.id === preferredCoach));
   let voiceState = "off"; // off | connecting | listen | reply
+  let openingVoice = null;
   let runnerSpeaking = false;
   let motionMode = "";
   let idleTimer;
+  let touchReaction = null, touchTimer;
   const meiWarmup = [
     [null, 6200], ["shoulders", 4000], [null, 6700], ["hips", 4000], [null, 5100],
   ];
@@ -401,6 +403,7 @@
     viewSession.hidden = isHome;
     syncConversationMotion();
     if (isHome) {
+      cancelOpeningVoice();
       voice.stop();
       player.stop();
       setMonitorMenu(false);
@@ -413,23 +416,27 @@
       setMonitorMenu(false);
     }
     const isChat = tab === "chat";
+    const isMap = tab === "map";
     $("chat").hidden = !isChat;
-    $("map").hidden = isChat;
-    syncConversationMotion();
+    $("map").hidden = !isMap;
+    $("history-panel").hidden = tab !== "history";
     const composer = $("composer");
-    composer.classList.toggle("map-mode", !isChat);
-    const figureHost = isChat ? figureSlot : composer;
+    if (isMap) $("map-coach").append(composer);
+    else $("coach-error").after(composer);
+    composer.hidden = tab === "history";
+    composer.classList.toggle("map-mode", isMap);
+    const figureHost = isMap ? composer : figureSlot;
     if (figureButton.parentElement !== figureHost) figureHost.prepend(figureButton);
-
-    if (isChat) {
-      $("tab-chat").setAttribute("aria-current", "page");
-      $("tab-map").removeAttribute("aria-current");
-    } else {
+    syncConversationMotion();
+    for (const [id, selected] of [["tab-chat", isChat], ["tab-map", isMap], ["history-open", tab === "history"]]) {
+      if (selected) $(id).setAttribute("aria-current", "page");
+      else $(id).removeAttribute("aria-current");
+    }
+    if (isMap) {
       previewLocation();
       records.render();
-      $("tab-map").setAttribute("aria-current", "page");
-      $("tab-chat").removeAttribute("aria-current");
     }
+    if (tab === "history") $("history-feed").scrollTop = $("history-feed").scrollHeight;
   }
 
   // =========================================================================
@@ -465,8 +472,7 @@
   // =========================================================================
   // COACH SELECTION, PROFILE SYNC & ROSTER RENDERING
   // =========================================================================
-  function setMotionClip(clip) {
-    const motion = $("conversation-motion");
+  function setMotionClip(clip, motion = $("conversation-motion")) {
     if (!clip) {
       motion.hidden = true;
       motion.removeAttribute("src");
@@ -480,10 +486,10 @@
     motion.src = src;
   }
 
-  function playWarmupPhase(index) {
+  function playWarmupPhase(index, target) {
     const [gesture, duration] = meiWarmup[index];
-    setMotionClip(gesture && "mei-" + gesture);
-    idleTimer = setTimeout(() => playWarmupPhase((index + 1) % meiWarmup.length), duration);
+    setMotionClip(gesture && "mei-" + gesture, target);
+    idleTimer = setTimeout(() => playWarmupPhase((index + 1) % meiWarmup.length, target), duration);
   }
 
   function syncConversationMotion() {
@@ -491,16 +497,30 @@
     const visible = !document.hidden && !viewSession.hidden && !$("chat").hidden && !prefersReducedMotion();
     const speaking = voiceState === "speaking" || figureButton.classList.contains("is-speaking");
     let mode = "still";
-    if (visible && id === "mei") {
+    if (!document.hidden && !viewHome.hidden && !prefersReducedMotion() && id === "mei") {
+      mode = "home-warmup";
+    } else if (visible && id === "mei") {
       mode = runnerSpeaking || voiceState === "reply" || speaking ? "attentive" : "warmup";
     } else if (visible && ["david", "nia", "luca"].includes(id) && (voiceState !== "off" || speaking)) {
       mode = id + "-conversation";
     }
+    const surface = viewHome.hidden ? ($("map").hidden ? "coach" : "map") : "home";
+    const touchHere = touchReaction?.id === id && touchReaction.surface === surface && !document.hidden
+      && !prefersReducedMotion() && (surface === "home" || $("history-panel").hidden);
+    if (touchHere) mode = "touch-" + surface + "-" + id;
+    else if (touchReaction) { clearTimeout(touchTimer); touchReaction = null; }
     if (mode === motionMode) return;
     motionMode = mode;
     figureButton.dataset.motion = mode;
     clearTimeout(idleTimer);
-    if (mode === "warmup") playWarmupPhase(0);
+    setMotionClip(null, $("home-motion"));
+    if (touchHere) {
+      const target = surface === "home" ? $("home-motion") : $("conversation-motion");
+      setMotionClip(id === "mei" ? "mei-attend" : id + "-conversation", target);
+    } else if (mode === "home-warmup") {
+      setMotionClip(null);
+      playWarmupPhase(1, $("home-motion"));
+    } else if (mode === "warmup") playWarmupPhase(0, $("conversation-motion"));
     else setMotionClip(mode === "attentive" ? "mei-attend" : mode === "still" ? null : mode);
   }
   document.addEventListener("visibilitychange", syncConversationMotion);
@@ -567,7 +587,7 @@
     $("profile-coach-role").textContent = coachSubtitle(c);
     // Live session sync
     $("name").textContent = c.name;
-    $("name-picker").setAttribute("aria-label", c.name + ", choose coach");
+    for (const button of [figureButton, $("home-character")]) button.setAttribute("aria-label", "Greet " + c.name);
     $("message").placeholder = `Message ${c.name}...`;
     cornerFigure.src = safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
     cornerFigure.classList.toggle("bundled-figure", /^assets\/coaches\/(?:david|nia|luca|mei)-figure\.png$/.test(c.figure));
@@ -978,8 +998,6 @@
     clearReactionVideo();
     chatGeneration++;
     chatStartedAt = Date.now();
-    $("history-feed").replaceChildren();
-    $("history-empty").hidden = false;
     sessionHasPlanUpdate = false;
     pinChart(records.data?.planChart);
     intro.hidden = false;
@@ -1021,7 +1039,7 @@
     const following = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 30;
     feed.append(entry);
     $("history-empty").hidden = true;
-    if ($("history-sheet").open && following) feed.scrollTop = feed.scrollHeight;
+    if (!$("history-panel").hidden && following) feed.scrollTop = feed.scrollHeight;
   }
 
   function appendUserBubble(text) {
@@ -1340,18 +1358,39 @@
   // =========================================================================
   // EVENT WIRING: NAVIGATION, SHEETS, VOICE, COMPOSER, WORKOUT
   // =========================================================================
-  $("home-start").onclick = () => {
+  function cancelOpeningVoice() {
+    if (!openingVoice) return;
+    openingVoice.abort();
+    openingVoice = null;
+    voiceOptions.onState("off");
+  }
+
+  $("home-start").onclick = async () => {
+    if (viewHome.hidden) return;
     if (!workout) freshChat();
     player.unlock();
     showView("session");
     showTab("chat");
+    const coach = currentCoach();
+    const greeting = workout?.status === "paused" ? "Welcome back. Your workout is paused. Ready to carry on?"
+      : workout ? "Welcome back. Your workout is still recording. How’s it going?"
+      : { mei: "Hey, it’s Mei. How much time have we got today?", nia: "Hey, it’s Nia. What are we running today?",
+          luca: "Hey, it’s Luca. Fancy an easy one?", david: "Hey, it’s David. What do you feel like doing today?" }[coach.id]
+        || "Hi, it’s " + coach.name + ". What would you like to do today?";
+    appendCoachTurn({ reply: greeting, coachName: coach.name });
+    const opening = new AbortController();
+    openingVoice = opening;
+    voiceOptions.onState(muted ? "connecting" : "speaking");
+    try {
+      if (!muted) await player.speak({ text: greeting, voiceId: coach.voiceId, style: coach.voiceStyle, coach: coach.id, signal: opening.signal });
+      if (nativeVoice && !opening.signal.aborted) await player.suspend();
+      if (!opening.signal.aborted) voice.start();
+    } finally {
+      if (openingVoice === opening) openingVoice = null;
+    }
   };
 
-  $("history-open").onclick = () => {
-    $("history-sheet").showModal();
-    const feed = $("history-feed");
-    feed.scrollTop = feed.scrollHeight;
-  };
+  $("history-open").onclick = () => showTab("history");
 
   $("btn-home").onclick = () => {
     showView("home");
@@ -1363,6 +1402,7 @@
   }
 
   function openPicker() {
+    cancelOpeningVoice();
     voice.stop();
     player.stop();
     profileSheet.close();
@@ -1381,7 +1421,18 @@
     $("custom-name").focus();
   }
 
-  $("home-picker").onclick = $("name-picker").onclick = openPicker;
+  $("home-picker").onclick = openPicker;
+  $("home-character").onclick = figureButton.onclick = () => {
+    if (prefersReducedMotion() || touchReaction) return;
+    const id = currentCoach().id;
+    const surface = viewHome.hidden ? ($("map").hidden ? "coach" : "map") : "home";
+    const target = surface === "home" ? $("home-character") : figureButton;
+    target.animate([{ rotate: "0deg" }, { rotate: "-2deg" }, { rotate: "0deg" }], { duration: 380, easing: "ease-out" });
+    if (!["david", "nia", "luca", "mei"].includes(id)) return;
+    touchReaction = { id, surface };
+    syncConversationMotion();
+    touchTimer = setTimeout(() => { touchReaction = null; syncConversationMotion(); }, 4000);
+  };
   $("home-profile-btn").onclick = openProfile;
   $("session-profile-btn").onclick = openProfile;
   $("close-profile").onclick = () => profileSheet.close();
@@ -1461,7 +1512,10 @@
   $("message").oninput = syncControls;
   voiceButton.onclick = () => {
     showError("");
-    if (voiceState !== "off") {
+    if (openingVoice) {
+      cancelOpeningVoice();
+      player.stop();
+    } else if (voiceState !== "off") {
       voice.stop();
     } else if (!sending) {
       if (nativeVoice) player.suspend().then(() => { if (voiceState === "off") voice.start(); });
@@ -1590,7 +1644,7 @@
     $("map-start").textContent = "Start " + sportName;
     $("map-start").hidden = Boolean(workout);
     $("pause").hidden = !workout;
-    $("finish").hidden = !paused;
+    $("finish").hidden = !workout;
     document.querySelector(".map-metrics").hidden = !workout;
     for (const btn of ["map-start", "pause", "finish"]) $(btn).disabled = sensor.busy;
     $("pause").textContent = (paused ? "Resume " : "Pause ") + sportName;
@@ -1673,7 +1727,11 @@
       restored = true;
       const restorePlanChart = !sessionHasPlanUpdate;
       for (const t of data.turns) {
-        if (!workout || t.workout_id !== workout.id) continue;
+        if (!workout || t.workout_id !== workout.id) {
+          addHistory(t.message, "You", true);
+          addHistory(t.answer.reply, t.answer.coachName || "Coach");
+          continue;
+        }
         if (t.answer.turnId && displayedTurns.has(t.answer.turnId)) continue;
         if (t.answer.turnId) displayedTurns.add(t.answer.turnId);
         appendUserBubble(t.message);
@@ -1721,7 +1779,7 @@
       sport: $("sport").value,
     });
   setInterval(() => {
-    if (workout) $("elapsed").textContent = clock(elapsed(workout));
+    if (workout) $("session-elapsed").textContent = $("elapsed").textContent = clock(elapsed(workout));
   }, 1000);
   // =========================================================================
   // INIT

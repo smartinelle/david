@@ -275,16 +275,13 @@ export async function changeWorkout(athlete, input) {
     if (input.action === "samples") {
       if (!Array.isArray(input.points) || input.points.length > 250)
         throw problem(400, "Invalid sample batch.");
-      const pts = input.points.map(validatedPoint);
-      if (
-        pts.some(
-          (p) =>
-            p.at.getTime() < w.started.getTime() - 5000 ||
-            (w.status === "finished" &&
-              p.at.getTime() > w.changed.getTime() + 1000),
-        )
-      )
-        throw problem(400, "Samples outside workout.");
+      // Core Location can return a cached fix when recording starts. Delayed
+      // uploads can also include a fix captured just after the workout ended.
+      const pts = input.points.map(validatedPoint).filter(p =>
+        p.at.getTime() >= w.started.getTime() - 5000 &&
+        (w.status !== "finished" || p.at.getTime() <= w.changed.getTime() + 1000)
+      );
+      if (!pts.length) return;
       const inserted = await c.query(
         `INSERT INTO david_samples(athlete,workout,id,at,hr,lat,lon,speed,accuracy,segment)
         SELECT $1,$2,p.* FROM jsonb_to_recordset($3::jsonb) AS p(id uuid,at timestamptz,hr int,lat float8,lon float8,speed real,accuracy real,segment text)

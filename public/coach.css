@@ -1663,3 +1663,24 @@ button:disabled {
 
   .figure-slot .coach-identity::before { opacity: .8; }
 }
+
+#home-character { position: relative; display: grid; place-items: center; background: transparent; border: 0; padding: 0; max-height: 100%; }
+#home-motion {
+  position: absolute;
+  width: min(66vw, 256px);
+  height: min(88vw, 390px, 100%);
+  object-fit: contain;
+}
+#home-character:has(#home-motion:not([hidden])) :is(#home-figure, #home-welcome-video) { visibility: hidden; }
+#run-state { display: none; }
+.map-mode #run-state { display: block; order: 1; margin-right: auto; color: var(--color-ink-secondary); font-size: 14px; }
+.map-mode .voice-button { order: 2; }
+#map-coach { margin-top: auto; }
+#map-coach .composer { margin: 0; padding: 0; min-height: 48px; gap: 8px; }
+#map-coach .corner-coach { inset: 0; width: 48px; height: 48px; transform: none; }
+#map-coach .corner-coach img { object-fit: cover; }
+.map-screen .run-actions { margin-top: 0; }
+.history-panel { display: flex; flex-direction: column; padding: 8px 20px 0; }
+.history-panel h2 { margin: 8px 0 18px; font-size: 22px; }
+.history-panel #history-feed { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.history-panel #history-empty { color: var(--color-ink-secondary); }

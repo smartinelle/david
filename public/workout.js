@@ -184,9 +184,12 @@ function workoutClient({ onChange, onError }) {
     }
     notify();
   });
+  let refreshVersion = 0;
   async function refresh() {
-    const last = data?.workout,
-      fresh = await call();
+    const version = ++refreshVersion;
+    const fresh = await call();
+    if (version !== refreshVersion) return data;
+    const last = data?.workout;
     data = fresh;
     if (owner !== data.owner) {
       owner = data.owner;
@@ -209,15 +212,9 @@ function workoutClient({ onChange, onError }) {
     busy = true;
     notify();
     try {
-      const w = data?.workout;
       if (!owner) await refresh();
-      if (name !== "start") {
-        if (native) {
-          post("stop");
-          await flushNative();
-        }
-        await drain();
-      }
+      const w = data?.workout;
+      if (name !== "start" && !w) return;
       await call({
         action: name,
         id: name === "start" ? crypto.randomUUID() : w.id,
@@ -225,6 +222,8 @@ function workoutClient({ onChange, onError }) {
         expectedChanged: w?.changed,
       });
       await refresh();
+      // The durable sensor queue can retry independently of pause and finish.
+      if (name !== "start") flushSamples().catch(() => {});
     } catch (err) {
       onError(err.message);
       await refresh().catch(() => {});
@@ -233,19 +232,6 @@ function workoutClient({ onChange, onError }) {
       busy = false;
       notify();
     }
-  }
-  async function flushNative() {
-    if (!native || !owner) return;
-    await new Promise((resolve) => {
-      const done = () => {
-        clearTimeout(timer);
-        window.removeEventListener("david-flushed", done);
-        resolve();
-      };
-      const timer = setTimeout(done, 2200);
-      window.addEventListener("david-flushed", done);
-      post("flush");
-    });
   }
   async function flushSamples() {
     post("flush");
