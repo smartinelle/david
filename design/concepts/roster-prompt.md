@@ -1,0 +1,10 @@
+Make a casting sheet of SIX brand-new original David running coaches in the same collectible vinyl design language as the two attached approved lineups. All six are visibly young adults around ages 23–32, fit adult distance runners and track athletes. Three women and three men. Precisely two rows of three cells, full body in every cell with wide margins for independent cropping and digitizing. True orthographic front three-quarter studio view, all the same scale. Match the references: squarish oversized softly rounded sculpted head, black bead eyes, molded hair, satin-matte vinyl, compact torso, strong athletic legs, confident running stance, small realistic contact shadow, warm neutral seamless studio background throughout. Their athletic identity should come through silhouette, shoes, kit and posture at thumbnail size. Restrained accent palette plus creams and ink; individual signature colors. Precise clean studio casting photography, no props in background, no packaging or logos. One small plain caption below each figure with exactly the given name.
+Top row:
+1. Nia, woman, Black 400m runner, high braided ponytail, cobalt sprint singlet and navy fitted shorts, light springy starting stance.
+2. Luca, man, Mediterranean trail runner, olive skin, dark curls and short stubble, moss technical trail vest and cream shorts, relaxed forward lean.
+3. Mei, woman, East Asian distance runner, straight cropped hair, vermilion singlet and charcoal split shorts, calmly checking a wristwatch.
+Bottom row:
+4. Idris, man, Black middle-distance runner, close-cropped textured hair, lilac racing kit, long easy runner's stride.
+5. Alba, woman, freckled hill runner, copper braid under a teal headband, pale teal trail kit and grippy shoes, hands on hips steady stance.
+6. Ravi, man, South Asian track runner, black side-parted hair, golden ochre singlet and bottle-green shorts, one hand opening in encouragement.
+Do not repeat faces or kit. Friendly collectible athletes, no chibi babies or enormous bodybuilder muscles. No layout headings or badges. Preserve the original David universe. Equal visual weight for each coach.

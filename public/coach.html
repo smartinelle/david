@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>DAVID · Running coach preview</title>
+  <link rel="stylesheet" href="coach.css" />
+  <main>
+    <article>
+      <div class="chips">
+        <span><b>●</b> Watch</span
+        ><span
+          >♥ <span id="bpm" style="border: 0; padding: 0">68</span> bpm</span
+        ><span>Strava</span><small class="demo">Demo</small>
+      </div>
+      <div class="identity">
+        <button
+          class="orb"
+          id="orb"
+          aria-label="Start voice preview"
+          aria-pressed="false"
+        >
+          <img id="portrait" alt="" /></button
+        ><button class="identity-name" id="picker" aria-haspopup="dialog">
+          <span id="name">Steady</span><span aria-hidden="true">⌄</span>
+        </button>
+      </div>
+      <section id="chat" class="screen" aria-label="Chat">
+        <p class="dialogue">How do your legs feel?</p>
+        <p class="answer">A little heavy.</p>
+        <p class="reply" id="cue"></p>
+        <figure class="chart">
+          <figcaption>Distance this week · 24 km</figcaption>
+          <svg
+            viewBox="0 0 336 68"
+            role="img"
+            aria-label="Running distance: Monday 3, Tuesday 5, Wednesday 2, Thursday 4, Friday 6, Saturday 1, Sunday 3 kilometers"
+          >
+            <path d="M4 62H332" fill="none" stroke="#ddd8d0" />
+            <path
+              d="M4 38L59 20L113 47L168 29L223 11L277 56L332 38"
+              fill="none"
+              stroke="#e35616"
+              stroke-width="2.5"
+            />
+            <circle cx="332" cy="38" r="4" fill="#e35616" />
+          </svg>
+          <div aria-hidden="true" class="days">
+            <span>M</span><span>T</span><span>W</span><span>T</span
+            ><span>F</span><span>S</span><span>S</span>
+          </div>
+        </figure>
+        <div id="messages" aria-live="polite"></div>
+        <div id="summary" class="end-summary" hidden></div>
+        <div id="reaction" hidden>
+          <video
+            id="celebration"
+            preload="none"
+            muted
+            playsinline
+            src="assets/celebrate.mp4"
+            aria-label="David celebrates the run"
+          ></video>
+        </div>
+        <div class="plan">
+          <div>
+            <b id="plan-title">Easy run</b
+            ><small id="minutes">30 min · Canal loop</small>
+          </div>
+          <button id="start" class="action">Start run</button>
+        </div>
+      </section>
+      <form class="composer" id="composer">
+        <input
+          id="message"
+          maxlength="300"
+          aria-label="Message coach"
+          placeholder="Message Steady"
+        /><button>Send</button>
+      </form>
+      <section id="map" class="screen" aria-label="Map" hidden>
+        <div class="map-head">
+          <h2>Canal loop</h2>
+          <small id="run-state">Planned route</small>
+        </div>
+        <img
+          class="map-img"
+          src="assets/canal-map.jpg"
+          alt="Illustrated canal loop highlighted in orange"
+        />
+        <div><strong class="big" id="pace">5:45</strong> /km</div>
+        <p class="run-meta">
+          <span id="distance">0.00 km</span> · <span id="elapsed">00:00</span>
+        </p>
+        <div class="run-actions">
+          <button class="action" id="map-start">Start run</button
+          ><button class="subaction" id="pause" hidden>Pause</button
+          ><button class="subaction" id="finish" hidden>Finish run</button>
+        </div>
+      </section>
+      <nav class="nav" aria-label="Views">
+        <button id="tab-chat" aria-current="page">Chat</button
+        ><button id="tab-map">Map</button>
+      </nav>
+      <span class="sr" id="status" role="status"></span>
+    </article>
+  </main>
+  <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
+    <header>
+      <h2 id="sheet-title">Choose your coach</h2>
+      <button id="close" aria-label="Close">×</button>
+    </header>
+    <div class="roster" id="roster"></div>
+  </dialog>
+  <script src="coach.js"></script>
+</html>

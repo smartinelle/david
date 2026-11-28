@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f6f7fb">
+    <meta name="description" content="DAVID is your voice coach for the run. Plan, run, and debrief.">
+    <title>DAVID | Running Coach</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Sidebar">
+        <a class="brand" href="#overview" aria-label="DAVID overview">
+          <span class="brand-mark" data-icon="brand"></span><span>DAVID<span class="brand-period">.</span></span>
+        </a>
+        <div class="rail-content">
+          <p class="nav-label">Training</p>
+          <nav class="navigation" aria-label="Main navigation">
+            <a href="#overview" data-nav="overview"><span data-icon="overview"></span><span>Overview</span></a>
+            <a href="#plan" data-nav="plan"><span data-icon="calendar"></span><span>Plan</span></a>
+            <a href="#live" data-nav="live"><span data-icon="pulse"></span><span>Live Coach</span></a>
+            <a href="#debrief" data-nav="debrief"><span data-icon="chart"></span><span>Debrief</span></a>
+          </nav>
+          <p class="nav-label preference-label">Preferences</p>
+          <nav class="navigation preferences" aria-label="Preferences">
+            <a href="#settings" data-nav="settings"><span data-icon="settings"></span><span>Settings</span></a>
+          </nav>
+        </div>
+        <a class="rail-coach" href="#settings">
+          <span class="coach-avatar" data-icon="wave"></span>
+          <span><strong>Coach David</strong><small id="rail-personality">Balanced voice</small></span>
+          <span class="rail-coach-arrow" data-icon="chevron"></span>
+        </a>
+      </aside>
+      <div class="app-body">
+        <header class="topbar">
+          <a class="brand mobile-brand" href="#overview" aria-label="DAVID overview"><span class="brand-mark" data-icon="brand"></span><span>DAVID<span class="brand-period">.</span></span></a>
+          <div class="breadcrumb"><span>Training</span><span data-icon="chevron"></span><strong id="breadcrumb">Overview</strong></div>
+          <div class="top-actions">
+            <span class="mode"><i></i> Demo mode</span>
+            <a href="#settings" class="profile" aria-label="Settings" title="Settings"><span data-icon="user"></span></a>
+          </div>
+        </header>
+        <main id="main" tabindex="-1"></main>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" hidden></div>
+    <noscript><p class="noscript">Enable JavaScript to use the DAVID prototype.</p></noscript>
+  </body>
+</html>
