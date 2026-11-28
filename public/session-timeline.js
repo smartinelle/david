@@ -55,7 +55,7 @@
     const peaks = bars.filter(bar => Number(bar.getAttribute("height")) > 16);
     const targets = peaks.length ? peaks : [bars[0]];
     const symbol = node("symbol", {id:"interval-object", viewBox:"0 0 32 32"});
-    symbol.append(node("image",{href:"assets/interval-art/" + scene + ".svg", width:32, height:32}));
+    symbol.append(node("image",{href:"assets/interval-art/" + scene + ".svg?v=2", width:32, height:32}));
     defs.append(symbol);
     const centers = targets.map(bar => Number(bar.getAttribute("x")) + Number(bar.getAttribute("width")) / 2);
     targets.forEach((bar, i) => {
@@ -70,8 +70,16 @@
       const scratch = document.createElement("div");
       if (!mountSafeSvg(scratch, raw)) return;
       const art = scratch.firstElementChild;
-      symbol.setAttribute("viewBox", art.getAttribute("viewBox"));
-      symbol.replaceChildren(...art.childNodes);
+      // F13 can leave generous margins around an icon. Fit its paths to the interval marker.
+      const drawing = node("g", {visibility:"hidden"});
+      drawing.append(...art.childNodes);
+      svg.append(drawing);
+      const box = drawing.getBBox();
+      symbol.setAttribute("viewBox", box.width > 0 && box.height > 0
+        ? [box.x - box.width * .01, box.y - box.height * .01, box.width * 1.02, box.height * 1.02].join(" ")
+        : art.getAttribute("viewBox"));
+      symbol.replaceChildren(...drawing.childNodes);
+      drawing.remove();
       svg.dataset.artSource = "espresso";
     });
     if (chart.totalSeconds > 0) {
