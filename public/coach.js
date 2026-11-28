@@ -146,8 +146,11 @@
   const viewSession = $("view-session");
   const homeWelcomeVideo = $("home-welcome-video");
   const homeFigure = $("home-figure");
-  const orb = $("orb");
-  const cornerCoach = $("corner-coach");
+  const voiceButton = $("voice-button");
+  let splitLead = null;
+  const figureSlot = $("figure-slot");
+  const figureButton = $("name-picker");
+  const intro = $("chat-intro");
   const cornerFigure = $("corner-figure");
   const cornerVideo = $("corner-video");
   const profileSheet = $("sheet-profile");
@@ -223,17 +226,15 @@
   function setAmplitude(level) {
     const clamped = Math.max(0, Math.min(1, Number(level) || 0));
     const val = clamped.toFixed(3);
-    orb.style.setProperty("--voice-level", val);
-    cornerCoach.style.setProperty("--voice-level", val);
+    figureButton.style.setProperty("--voice-level", val);
   }
 
-  // Shared Gradium TTS player driving both orb & corner Funko Pop amplitude
+  // The figure and the light beneath it share the voice level.
   const player = createVoicePlayer({
     onAmplitude: setAmplitude,
     onError: showError,
     onSpeakingChange(isSpeaking) {
-      orb.classList.toggle("is-speaking", isSpeaking);
-      cornerCoach.classList.toggle("is-speaking", isSpeaking);
+      figureButton.classList.toggle("is-speaking", isSpeaking);
       if (!isSpeaking) {
         clearPreviewPlayingState();
       }
@@ -254,12 +255,11 @@
       voiceState = nextState;
       const isLive = voiceState !== "off";
       const label = isLive ? "End live voice session" : "Start live voice session";
-      orb.setAttribute("aria-pressed", String(isLive));
-      orb.setAttribute("aria-label", label);
-      orb.classList.toggle("is-live", isLive);
-      orb.title = label;
-      orb.dataset.state = nextState;
-      orb.classList.toggle("is-reply", voiceState === "reply");
+      voiceButton.setAttribute("aria-pressed", String(isLive));
+      voiceButton.setAttribute("aria-label", label);
+      figureButton.classList.toggle("is-live", isLive);
+      voiceButton.title = label;
+      figureButton.dataset.voice = nextState;
       $("status").textContent =
         {
           off: "Voice off",
@@ -290,7 +290,11 @@
     const isLive = voiceState !== "off";
     $("send-btn").disabled = sending || isLive;
     $("message").disabled = isLive;
-    orb.disabled = sending && !isLive;
+    $("message").hidden = isLive;
+    const caption = $("voice-caption");
+    caption.hidden = !isLive;
+    caption.textContent = {connecting: "Connecting…", listen: "Listening", reply: "Preparing reply…", speaking: currentCoach().name + " is speaking"}[voiceState] || "";
+    voiceButton.disabled = sending && !isLive;
     $("send-btn").hidden = isLive || !$("message").value.trim();
     $("composer").classList.toggle("has-draft", !isLive && !!$("message").value.trim());
     document.querySelectorAll(".prompt-pill").forEach((btn) => {
@@ -391,7 +395,10 @@
     const isChat = tab === "chat";
     $("chat").hidden = !isChat;
     $("map").hidden = isChat;
-    $("composer").classList.toggle("map-mode", !isChat);
+    const composer = $("composer");
+    composer.classList.toggle("map-mode", !isChat);
+    const figureHost = isChat ? figureSlot : composer;
+    if (figureButton.parentElement !== figureHost) figureHost.prepend(figureButton);
 
     if (isChat) {
       $("tab-chat").setAttribute("aria-current", "page");
@@ -501,6 +508,7 @@
     $("name-picker").setAttribute("aria-label", c.name + ", choose coach");
     $("message").placeholder = `Message ${c.name}...`;
     cornerFigure.src = safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
+    cornerFigure.classList.toggle("bundled-figure", /^assets\/coaches\/(?:david|nia|luca|mei)-figure\.png$/.test(c.figure));
     cornerFigure.alt = `${c.name} coach character`;
 
     [...$("roster").children].forEach((card, k) => {
@@ -907,10 +915,9 @@
     clearReactionVideo();
     chatGeneration++;
     chatStartedAt = Date.now();
-    const greeting = document.createElement("p");
-    greeting.className = "dialogue";
-    greeting.id = "initial-dialogue";
-    $("messages").replaceChildren(greeting);
+    restoreFullReply();
+    intro.hidden = false;
+    $("messages").replaceChildren(intro, figureSlot);
     $("summary").hidden = true;
     $("message").value = "";
     syncControls();
@@ -920,7 +927,7 @@
   function updateStarters() {
     const pills = $("prompt-pills");
     const welcome = $("initial-dialogue");
-    if (!welcome) { pills.hidden = true; return; }
+    if (intro.hidden) { pills.hidden = true; return; }
     const paused = workout?.status === "paused";
     welcome.textContent = workout
       ? (paused ? "Taking a breather. How did that feel?" : "How’s the effort feeling?")
@@ -938,17 +945,62 @@
     });
   }
 
+  // Only the lines level with the figure need the narrower measure.
+  function restoreFullReply() {
+    if (!splitLead) return;
+    const {lead, paragraph} = splitLead;
+    paragraph.prepend(lead.textContent);
+    paragraph.normalize();
+    lead.remove();
+    splitLead = null;
+  }
+
+  function fitCurrentCue() {
+    restoreFullReply();
+    const turn = figureSlot.previousElementSibling;
+    if (!turn?.classList.contains("coach-turn") || !$("chat").clientWidth) return;
+    const paragraph = turn.querySelector(".coach-reply-text");
+    const height = figureSlot.clientHeight;
+    if (!height || paragraph.offsetHeight <= height) return;
+    const node = paragraph.firstChild;
+    if (!node || node.nodeType !== Node.TEXT_NODE) return;
+    const range = document.createRange();
+    range.selectNodeContents(paragraph);
+    const bottom = paragraph.getBoundingClientRect().bottom;
+    const words = [...node.data.matchAll(/\S+/gu)];
+    // Locate the first word on a line that fits beside the figure.
+    let lo = 0, hi = words.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      range.setStart(node, words[mid].index);
+      if (bottom - range.getBoundingClientRect().top <= height) hi = mid;
+      else lo = mid + 1;
+    }
+    if (!lo || lo === words.length) return;
+    const cut = words[lo].index;
+    const lead = document.createElement("p");
+    lead.className = "cue-lead";
+    lead.textContent = node.data.slice(0, cut);
+    node.deleteData(0, cut);
+    paragraph.before(lead);
+    splitLead = {lead, paragraph};
+  }
+  new ResizeObserver(fitCurrentCue).observe(figureSlot);
+
   function appendUserBubble(text) {
-    $("initial-dialogue")?.remove();
+    restoreFullReply();
+    intro.hidden = true;
     $("prompt-pills").hidden = true;
     const p = document.createElement("p");
     p.className = "user-bubble";
     p.textContent = text;
-    $("messages").append(p);
+    figureSlot.before(p);
     scrollChatToBottom();
   }
 
   function appendCoachTurn(turn) {
+    restoreFullReply();
+    intro.hidden = true;
     const wrap = document.createElement("div");
     wrap.className = "coach-turn";
 
@@ -1022,7 +1074,8 @@
       }
     }
 
-    $("messages").append(wrap);
+    figureSlot.before(wrap);
+    fitCurrentCue();
     scrollChatToBottom();
   }
 
@@ -1032,6 +1085,7 @@
   }
 
   function showThinkingIndicator() {
+    restoreFullReply();
     const el = document.createElement("div");
     el.className = "thinking-turn";
     el.id = "thinking-indicator";
@@ -1046,7 +1100,7 @@
       document.createElement("span"),
     );
     el.append(label, dots);
-    $("messages").append(el);
+    figureSlot.before(el);
     scrollChatToBottom();
     return el;
   }
@@ -1359,7 +1413,7 @@
   });
 
   $("message").oninput = syncControls;
-  orb.onclick = () => {
+  voiceButton.onclick = () => {
     showError("");
     if (voiceState !== "off") {
       voice.stop();

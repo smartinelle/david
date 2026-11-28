@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=9" />
+    <link rel="stylesheet" href="coach.css?v=10" />
   </head>
   <body>
     <main class="app-frame">
@@ -188,45 +188,30 @@
           </div>
           <!-- CHAT TAB -->
           <section id="chat" class="screen chat-screen" aria-label="Chat">
-            <div id="messages" class="messages" aria-live="polite">
-              <p class="dialogue" id="initial-dialogue">
-                What are we doing today?
-              </p>
-            </div>
-
-            <div class="prompt-pills" id="prompt-pills" aria-label="Conversation starters">
-              <button type="button" class="prompt-pill">Plan a run</button>
-              <button type="button" class="prompt-pill">Plan a ride</button>
-            </div>
             <div id="summary" class="end-summary" hidden></div>
+            <div id="messages" class="messages" aria-live="polite">
+              <div id="chat-intro">
+                <p class="dialogue" id="initial-dialogue">What are we doing today?</p>
+                <div class="prompt-pills" id="prompt-pills" aria-label="Conversation starters">
+                  <button type="button" class="prompt-pill">Plan a run</button>
+                  <button type="button" class="prompt-pill">Plan a ride</button>
+                </div>
+              </div>
+              <div id="figure-slot" class="figure-slot">
+                <button type="button" class="coach-identity" id="name-picker" aria-haspopup="dialog" aria-label="Choose coach">
+                  <span class="corner-coach" id="corner-coach" aria-live="off">
+                    <img id="corner-figure" class="bundled-figure" src="assets/coaches/david-figure.png" alt="David coach character" />
+                    <video id="corner-video" preload="none" muted playsinline hidden aria-label="Coach reaction animation"></video>
+                  </span>
+                  <span class="sr" id="name">David</span>
+                </button>
+              </div>
+            </div>
           </section>
 
           <p id="coach-error" class="coach-error" role="alert"></p>
 
           <form class="composer" id="composer">
-              <button type="button" class="coach-identity" id="name-picker" aria-haspopup="dialog" aria-label="Choose coach">
-              <span
-                class="corner-coach"
-                id="corner-coach"
-                aria-live="off"
-                title="Active running coach"
-              >
-                <img
-                  id="corner-figure"
-                  src="assets/coaches/david-figure.png"
-                  alt="David coach character"
-                />
-                <video
-                  id="corner-video"
-                  preload="none"
-                  muted
-                  playsinline
-                  hidden
-                  aria-label="Coach reaction animation"
-                ></video>
-              </span>
-                <span class="sr" id="name">David</span>
-              </button>
             <input
               id="message"
               type="text"
@@ -235,11 +220,11 @@
               aria-label="Message coach"
               placeholder="Message David..."
             />
-            <button type="button" class="orb" id="orb" aria-label="Start live voice session" aria-pressed="false">
-              <span class="orb-core" aria-hidden="true"></span>
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round">
+            <span class="voice-caption" id="voice-caption" hidden></span>
+            <button type="button" class="voice-button" id="voice-button" aria-label="Start live voice session" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
                 <g class="mic-glyph"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/></g>
-                <rect class="stop-glyph" x="7" y="7" width="10" height="10" rx="2" fill="white" stroke="none"/>
+                <rect class="stop-glyph" x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>
               </svg>
             </button>
             <button
@@ -601,6 +586,6 @@
     <script src="voice.js?v=7"></script>
     <script src="workout.js?v=5"></script>
     <script src="track-map.js?v=6"></script>
-    <script src="coach.js?v=9"></script>
+    <script src="coach.js?v=10"></script>
   </body>
 </html>
