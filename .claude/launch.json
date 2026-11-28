@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "david-dev", "runtimeExecutable": "node", "runtimeArgs": ["--env-file=.env", "dev.mjs"], "port": 4173 }
+  ]
+}

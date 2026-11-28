@@ -1,0 +1,362 @@
+// Gradium Voice Layer (zero dependencies, Node 24 native fetch).
+// Docs: https://docs.gradium.ai/guides/text-to-speech-rest.md
+// Supports live TTS synthesis, curated coach voice styles, optional Voice Design,
+// and short-lived WebSocket token minting.
+
+const GRADIUM_API_BASE = "https://api.gradium.ai/api";
+const MAX_AUDIO_BYTES = 10_000_000;
+
+const FORMAT_CONTENT_TYPES = Object.freeze({
+  wav: "audio/wav",
+  opus: "audio/ogg",
+  pcm: "audio/pcm",
+});
+
+export const VOICE_STYLES = [
+  {
+    id: "warm-direct",
+    label: "Warm & Direct",
+    description: "Confident, smooth, encouraging everyday coach voice",
+    voiceId: "POBHtemksfWQbng0",
+    voiceName: "Garrett",
+    accent: "US",
+    defaultSample: "Easy rhythm today. Let your shoulders drop and settle in.",
+    config: { padding_bonus: 0.0, temp: 0.65 },
+  },
+  {
+    id: "energetic-upbeat",
+    label: "Upbeat & Bright",
+    description: "High-tempo, lively endurance partner energy",
+    voiceId: "NbpkqMVS3CJeq2j8",
+    voiceName: "Zoey",
+    accent: "US",
+    defaultSample: "You've got great legs today! Let's build into a smooth negative split.",
+    config: { padding_bonus: -0.4, temp: 0.75 },
+  },
+  {
+    id: "calm-steady",
+    label: "Calm & Steady",
+    description: "Unhurried, attentive trail and recovery cadence",
+    voiceId: "dME3IWyZBvmh1n1q",
+    voiceName: "Toby",
+    accent: "UK",
+    defaultSample: "Breathe easy. Keep the effort conversational and enjoy the miles.",
+    config: { padding_bonus: 0.35, temp: 0.6 },
+  },
+  {
+    id: "crisp-analytical",
+    label: "Crisp & Analytical",
+    description: "Clear, measured pacing and heart-rate data insight",
+    voiceId: "MsHBgVs7A2gIyIaY",
+    voiceName: "Tamsin",
+    accent: "UK",
+    defaultSample: "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
+    config: { padding_bonus: 0.1, temp: 0.5 },
+  },
+  {
+    id: "hype-sarge",
+    label: "High-Energy Motivator",
+    description: "Punchy, locked-in race-day hype that pushes you forward",
+    voiceId: "_6Aslh2DxfmnRLmP",
+    voiceName: "Russell",
+    accent: "US",
+    defaultSample: "Eyes up, drive the arms! You are stronger than the last kilometer.",
+    config: { padding_bonus: -0.6, temp: 0.8 },
+  },
+  {
+    id: "gentle-flow",
+    label: "Soft & Reassuring",
+    description: "Relaxed, gentle pacing for easy recovery runs",
+    voiceId: "vjFyp2BcCyTlUmYb",
+    voiceName: "Everly",
+    accent: "US",
+    defaultSample: "No rush at all. Just light feet and easy breathing along the canal.",
+    config: { padding_bonus: 0.3, temp: 0.65 },
+  },
+  {
+    id: "firm-direct",
+    label: "Brisk & Direct",
+    description: "Neat diction, structured splits, zero fluff",
+    voiceId: "yk2FCQroF3f6O5Zg",
+    voiceName: "Harvey",
+    accent: "UK",
+    defaultSample: "Five minutes warm-up, twenty minutes steady aerobic, five minutes cool-down.",
+    config: { padding_bonus: -0.2, temp: 0.55 },
+  },
+  {
+    id: "rich-close",
+    label: "Warm & Conversational",
+    description: "Full, close-mic presence for chatty long runs",
+    voiceId: "7Qu2QSs0IjinH2yU",
+    voiceName: "Elsie",
+    accent: "UK",
+    defaultSample: "Tell me how your legs feel right now and we'll adjust the loop together.",
+    config: { padding_bonus: 0.0, temp: 0.7 },
+  },
+];
+
+const COACH_VOICE_MAP = {
+  david: "warm-direct",
+  nia: "energetic-upbeat",
+  luca: "calm-steady",
+  mei: "crisp-analytical",
+  // Friendly style & legacy persona aliases
+  "warm-coach": "warm-direct",
+  energetic: "energetic-upbeat",
+  steady: "calm-steady",
+  spark: "energetic-upbeat",
+  sarge: "hype-sarge",
+  lab: "crisp-analytical",
+};
+
+const STYLE_BY_ID = new Map(VOICE_STYLES.map((s) => [s.id, s]));
+const STYLE_BY_VOICE_ID = new Map(VOICE_STYLES.map((s) => [s.voiceId, s]));
+
+export function listVoiceStyles() {
+  return VOICE_STYLES.map(({ config, ...pub }) => pub);
+}
+
+export function resolveVoice({ voiceId, style, coach } = {}) {
+  // 1. Direct Gradium voice_id (catalog or custom-designed vox_emb_/uid)
+  if (typeof voiceId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(voiceId.trim())) {
+    const cleanVoiceId = voiceId.trim();
+    const matched = STYLE_BY_VOICE_ID.get(cleanVoiceId);
+    // Strict allowlist for styleId so headers never reflect untrusted user input
+    const allowedStyle =
+      typeof style === "string" && STYLE_BY_ID.has(style.trim().toLowerCase())
+        ? STYLE_BY_ID.get(style.trim().toLowerCase()).id
+        : null;
+    return {
+      voiceId: cleanVoiceId,
+      styleId: matched?.id || allowedStyle || "custom",
+      config: matched?.config || { padding_bonus: 0.0, temp: 0.7 },
+    };
+  }
+  // 2. Named voice style id (or alias)
+  if (typeof style === "string") {
+    const key = style.trim().toLowerCase();
+    const preset = STYLE_BY_ID.get(key) || STYLE_BY_ID.get(COACH_VOICE_MAP[key]);
+    if (preset) {
+      return { voiceId: preset.voiceId, styleId: preset.id, config: preset.config };
+    }
+  }
+  // 3. Coach object or coach id/name lookup
+  const coachVoiceId = typeof coach === "object" && coach?.gradiumVoiceId;
+  if (typeof coachVoiceId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(coachVoiceId)) {
+    const matched = STYLE_BY_VOICE_ID.get(coachVoiceId);
+    const coachAllowedStyle =
+      typeof coach.voiceStyle === "string" && STYLE_BY_ID.has(coach.voiceStyle)
+        ? coach.voiceStyle
+        : null;
+    return {
+      voiceId: coachVoiceId,
+      styleId: matched?.id || coachAllowedStyle || "custom",
+      config: matched?.config || { padding_bonus: 0.0, temp: 0.7 },
+    };
+  }
+  const coachStyleHint =
+    typeof coach === "object"
+      ? coach?.voiceStyle || coach?.gradiumVoiceHint || coach?.id || coach?.name
+      : coach;
+  if (typeof coachStyleHint === "string") {
+    const key = coachStyleHint.trim().toLowerCase();
+    const mappedStyle = STYLE_BY_ID.get(key) || STYLE_BY_ID.get(COACH_VOICE_MAP[key]);
+    if (mappedStyle) {
+      return {
+        voiceId: mappedStyle.voiceId,
+        styleId: mappedStyle.id,
+        config: mappedStyle.config,
+      };
+    }
+  }
+  const fallback = VOICE_STYLES[0];
+  return { voiceId: fallback.voiceId, styleId: fallback.id, config: fallback.config };
+}
+
+/**
+ * Clean markdown/emoji artifacts so TTS sounds completely natural when spoken aloud.
+ */
+function normalizeSpeechText(text) {
+  return String(text || "")
+    .replace(/[*_`~#]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 1200);
+}
+
+/**
+ * Synthesize speech via Gradium REST TTS (`POST /api/speech/tts`, `only_audio: true`).
+ * Returns `{ audio: Buffer, contentType: string, voiceId: string, styleId: string, latencyMs: number }`.
+ */
+export async function synthesizeSpeech({
+  text,
+  voiceId,
+  style,
+  coach,
+  outputFormat = "wav",
+} = {}) {
+  const cleanText = normalizeSpeechText(text);
+  if (!cleanText) {
+    throw Object.assign(new Error("Provide text to synthesize."), { status: 400 });
+  }
+  const apiKey = process.env.GRADIUM_API_KEY;
+  if (!apiKey) {
+    throw Object.assign(new Error("Voice service is not configured."), { status: 503 });
+  }
+
+  const resolved = resolveVoice({ voiceId, style, coach });
+  const format = Object.hasOwn(FORMAT_CONTENT_TYPES, outputFormat) ? outputFormat : "wav";
+  const startedAt = Date.now();
+
+  const body = {
+    text: cleanText,
+    voice_id: resolved.voiceId,
+    model_name: "default",
+    output_format: format,
+    only_audio: true,
+    json_config: resolved.config,
+  };
+
+  let res = await fetch(`${GRADIUM_API_BASE}/speech/tts`, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(20000),
+    headers: {
+      "x-api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+  // If json_config or a custom voice fails with 4xx, retry once with default Garrett voice and clean body
+  if (!res.ok && res.status >= 400 && res.status < 500) {
+    res = await fetch(`${GRADIUM_API_BASE}/speech/tts`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(20000),
+      headers: {
+        "x-api-key": apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        text: cleanText,
+        voice_id: VOICE_STYLES[0].voiceId,
+        model_name: "default",
+        output_format: format,
+        only_audio: true,
+      }),
+    });
+  }
+
+  if (!res.ok) {
+    throw Object.assign(new Error("Voice synthesis failed."), {
+      status: res.status === 429 ? 429 : 502,
+    });
+  }
+
+  const declaredLength = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_AUDIO_BYTES) {
+    throw Object.assign(new Error("Synthesized audio exceeded size limit."), { status: 502 });
+  }
+
+  const audio = Buffer.from(await res.arrayBuffer());
+  if (!audio.length || audio.length > MAX_AUDIO_BYTES) {
+    throw Object.assign(new Error("Voice synthesis returned invalid audio."), { status: 502 });
+  }
+
+  // Strictly derive contentType from allowlisted output format (never reflect upstream header)
+  const contentType = FORMAT_CONTENT_TYPES[format];
+
+  return {
+    audio,
+    contentType,
+    voiceId: resolved.voiceId,
+    styleId: resolved.styleId,
+    latencyMs: Date.now() - startedAt,
+  };
+}
+
+/**
+ * Optional Gradium Voice Design hook: creates a bespoke voice from a text prompt
+ * and converts the first ready candidate into a permanent library voice uid.
+ */
+export async function designCustomVoice({ prompt, name, language = "en", timeoutMs = 15000 } = {}) {
+  const apiKey = process.env.GRADIUM_API_KEY;
+  if (!apiKey || !prompt) return null;
+  try {
+    const createRes = await fetch(`${GRADIUM_API_BASE}/voice-generator/embeddings`, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(8000),
+      headers: {
+        "x-api-key": apiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        prompt: String(prompt).slice(0, 400),
+        language,
+        n_samples: 1,
+      }),
+    });
+    if (!createRes.ok) return null;
+    const { embeddings } = await createRes.json();
+    const candidateId = embeddings?.[0]?.embedding_id;
+    if (!candidateId) return null;
+
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const pollRes = await fetch(
+        `${GRADIUM_API_BASE}/voice-generator/embeddings?embedding_id=${encodeURIComponent(candidateId)}`,
+        {
+          redirect: "error",
+          signal: AbortSignal.timeout(5000),
+          headers: { "x-api-key": apiKey },
+        },
+      );
+      if (!pollRes.ok) continue;
+      const polled = await pollRes.json();
+      if (polled.embeddings?.[0]?.ready) {
+        const convertRes = await fetch(`${GRADIUM_API_BASE}/voices/from-embedding`, {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            "x-api-key": apiKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            voxium_embedding_id: candidateId,
+            name: String(name || "David Custom Coach").slice(0, 60),
+            description: String(prompt).slice(0, 200),
+          }),
+        });
+        if (!convertRes.ok) return null;
+        const converted = await convertRes.json();
+        return converted?.uid || null;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mint a short-lived Gradium browser WebSocket token (never exposes GRADIUM_API_KEY).
+ */
+export async function createGradiumToken() {
+  const apiKey = process.env.GRADIUM_API_KEY;
+  if (!apiKey) {
+    throw Object.assign(new Error("Voice service is not configured."), { status: 503 });
+  }
+  const res = await fetch(`${GRADIUM_API_BASE}/api-keys/token`, {
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+    headers: { "x-api-key": apiKey },
+  });
+  if (!res.ok) {
+    throw Object.assign(new Error("Could not mint voice session token."), { status: 502 });
+  }
+  return await res.json();
+}

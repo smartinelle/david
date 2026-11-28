@@ -355,9 +355,9 @@ const actions = {
   start: startRun,
   brief: () => speak(personalities[state.voice].greeting),
   recap: () => speak(debriefCue(chosenReview())),
-  plan: (value) => { state.plan = value; setPreference('plan', value); render(); },
-  voice: (value) => { state.voice = value; setPreference('voice', value); render(); },
-  chart: (value) => { state.chart = value; render(); },
+  plan: (value) => { if (!Object.hasOwn(options, value)) return; state.plan = value; setPreference('plan', value); render(); },
+  voice: (value) => { if (!Object.hasOwn(personalities, value)) return; state.voice = value; setPreference('voice', value); render(); },
+  chart: (value) => { if (!['pace', 'heartRate'].includes(value)) return; state.chart = value; render(); },
   pause: () => { if (state.run) { state.run.paused = !state.run.paused; if (state.run.paused) window.speechSynthesis?.cancel(); render(); } },
   next: () => {
     if (!state.run) return;
@@ -382,7 +382,7 @@ main.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button || button.disabled) return;
   const { action, value } = button.dataset;
-  actions[action]?.(value);
+  if (Object.hasOwn(actions, action)) actions[action](value);
   if (!button.isConnected) {
     for (const replacement of main.querySelectorAll('button[data-action]')) {
       if (replacement.dataset.action === action && replacement.dataset.value === value) replacement.focus();
@@ -406,5 +406,8 @@ window.addEventListener('hashchange', () => {
 });
 setInterval(() => { if (state.run && !state.run.paused) advanceRun(1); }, 1000);
 
-for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+for (const element of document.querySelectorAll('[data-icon]')) {
+  const iconName = element.dataset.icon;
+  if (Object.hasOwn(glyphs, iconName)) element.innerHTML = icon(iconName);
+}
 render();

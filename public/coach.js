@@ -1,293 +1,1524 @@
-const coaches = [
-  {
-    name: "Steady",
-    hue: 31,
-    cue: "Let’s keep it easy today.",
-    figure: "assets/steady-figure.jpg",
-    face: "assets/steady-face.jpg",
-  },
-  {
-    name: "Spark",
-    hue: 16,
-    cue: "An easy thirty? I’m in.",
-    figure: "assets/spark-figure.jpg",
-    face: "assets/spark-face.jpg",
-  },
-  {
-    name: "Sarge",
-    hue: 160,
-    cue: "Thirty easy. Keep it steady.",
-    figure: "assets/sarge-figure.jpg",
-    face: "assets/sarge-face.jpg",
-  },
-  {
-    name: "Lab",
-    hue: 214,
-    cue: "Let’s use today as a recovery run.",
-    figure: "assets/lab-figure.jpg",
-    face: "assets/lab-face.jpg",
-  },
-  {
-    name: "David",
-    hue: 25,
-    cue: "An easy run sounds good today.",
-    figure: "assets/david.jpg",
-    face: "assets/david.jpg",
-  },
-];
-const $ = (id) => document.getElementById(id);
-const orb = $("orb"),
-  sheet = $("sheet");
-let selected = 0;
-let active = false;
-let sending = false;
-let history = [];
-let recap = null;
-function showError(message) {
-  $("coach-error").textContent = message;
-}
-function syncControls() {
-  $("composer").querySelector("button").disabled = sending || active;
-  $("message").disabled = active;
-  orb.disabled = sending && !active;
-  $("picker").disabled = active || sending;
-}
-function select(i, preview) {
-  clearReaction();
-  selected = i;
-  showError("");
-  const c = coaches[i];
-  $("name").textContent = c.name;
-  $("picker").setAttribute("aria-label", "Change coach, " + c.name);
-  $("message").placeholder = "Message " + c.name;
-  $("portrait").src = c.face;
-  orb.style.setProperty("--h", c.hue);
-  $("cue").textContent = c.cue;
-  [...$("roster").children].forEach((b, k) =>
-    b.setAttribute("aria-pressed", String(k === i)),
-  );
-  if (preview) {
-    orb.classList.remove("reveal");
-    void orb.offsetWidth;
-    orb.classList.add("reveal");
-    $("status").textContent = c.name + " selected";
-  }
-}
-coaches.forEach((c, i) => {
-  const b = document.createElement("button");
-  b.className = "figure";
-  const img = new Image();
-  img.src = c.figure;
-  img.alt = "";
-  const name = document.createElement("b");
-  name.textContent = c.name;
-  b.append(img, name);
-  b.onclick = () => {
-    sheet.close();
-    select(i, true);
-  };
-  $("roster").append(b);
-});
-$("picker").onclick = () => {
-  sheet.showModal();
-  $("roster").children[selected].focus();
-};
-$("close").onclick = () => sheet.close();
-const voice = voiceSession({
-  onTurn: sendTurn,
-  onError: showError,
-  onState(state) {
-    active = state !== "off";
-    orb.setAttribute("aria-pressed", String(active));
-    orb.setAttribute(
-      "aria-label",
-      active ? "End voice session" : "Start voice session",
-    );
-    orb.classList.toggle("reply", state === "reply");
-    $("status").textContent = {
-      off: "Voice off",
-      connecting: "Connecting microphone",
-      listen: "Your turn",
-      reply: "Coach responding",
-    }[state];
-    syncControls();
-  },
-});
-orb.onclick = () => {
-  showError("");
-  if (active) voice.stop();
-  else if (!sending) voice.start();
-};
-let minutes = 30;
-let workout = null;
-function showPage(page) {
-  if (page === "map") clearReaction();
-  for (const key of ["chat", "map"]) {
-    $(key).hidden = key !== page;
-    const tab = $("tab-" + key);
-    if (key === page) tab.setAttribute("aria-current", "page");
-    else tab.removeAttribute("aria-current");
-  }
-  $("composer").hidden = page !== "chat";
-}
-$("tab-chat").onclick = () => showPage("chat");
-$("tab-map").onclick = () => showPage("map");
-function appendMessage(text, style) {
-  const line = document.createElement("p");
-  line.className = style;
-  line.textContent = text;
-  $("messages").append(line);
-}
-async function sendTurn(input, signal) {
-  if (sending) throw new Error("Wait for the current turn to finish.");
-  sending = true;
-  syncControls();
-  showError("");
-  try {
-    const snapshot = {
-      source: "simulated",
-      phase: workout
-        ? workout.paused
-          ? "paused"
-          : "running"
-        : recap
-          ? "debrief"
-          : "planning",
-      planMinutes: minutes,
-      elapsedSeconds: seconds(),
-      paceSecondsPerKm: 345,
-      sampleHeartRate: Number($("bpm").textContent),
-      lastRun: recap,
-    };
-    const response = await fetch("/api/turn", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        ...input,
-        coach: coaches[selected].name,
-        history,
-        workout: snapshot,
-      }),
-      signal,
-    });
-    const turn = await response.json();
-    if (!response.ok)
-      throw new Error(turn.error || "Could not reach the coach.");
-    const message = input.text || turn.transcript || "(Voice message)";
-    appendMessage(message, "answer");
-    appendMessage(turn.reply, "reply");
-    history = [
-      ...history,
-      { role: "user", text: message },
-      { role: "model", text: turn.reply },
-    ].slice(-12);
-    if (turn.planMinutes && !workout) {
-      minutes = turn.planMinutes;
-      $("minutes").textContent = minutes + " min · Canal loop";
-    }
-    $("chat").scrollTop = $("chat").scrollHeight;
-    return turn.reply;
-  } finally {
-    sending = false;
-    syncControls();
-  }
-}
-$("composer").onsubmit = async (event) => {
-  event.preventDefault();
-  const field = $("message");
-  const text = field.value.trim();
-  if (!text || sending || active) return;
-  try {
-    await sendTurn({ text });
-    if (field.value.trim() === text) field.value = "";
-  } catch (error) {
-    showError(error.message || "The coach is offline. Try again.");
-  }
-};
-function seconds() {
-  if (!workout) return 0;
-  return Math.floor(
-    (workout.elapsedMs +
-      (workout.paused ? 0 : Date.now() - workout.startedAt)) /
-      1000,
-  );
-}
-function clock(s) {
-  return (
-    String(Math.floor(s / 60)).padStart(2, "0") +
-    ":" +
-    String(s % 60).padStart(2, "0")
-  );
-}
-function refreshRun() {
-  const s = seconds();
-  $("elapsed").textContent = clock(s);
-  $("distance").textContent = (s / 345).toFixed(2) + " km";
-  $("bpm").textContent = workout
-    ? String(125 + Math.min(20, Math.floor(s / 6)))
-    : "68";
-  $("run-state").textContent = workout
-    ? workout.paused
-      ? "Paused"
-      : "Demo run"
-    : "Planned route";
-  $("map-start").hidden = Boolean(workout);
-  $("pause").hidden = $("finish").hidden = !workout;
-  $("pause").textContent = workout?.paused ? "Resume" : "Pause";
-  $("start").textContent = workout ? "View run" : "Start run";
-}
-function startRun() {
-  if (!workout) {
-    workout = { startedAt: Date.now(), elapsedMs: 0, paused: false };
-    $("summary").hidden = true;
-  }
-  refreshRun();
-  showPage("map");
-}
-$("start").onclick = $("map-start").onclick = startRun;
-$("pause").onclick = () => {
-  if (!workout) return;
-  if (workout.paused) workout.startedAt = Date.now();
-  else workout.elapsedMs += Date.now() - workout.startedAt;
-  workout.paused = !workout.paused;
-  refreshRun();
-};
-$("finish").onclick = () => {
-  if (!workout) return;
-  const s = seconds();
-  const title = document.createElement("h2");
-  title.textContent = "Run recap";
-  const details = document.createElement("p");
-  details.textContent =
-    "Canal loop · " + clock(s) + " · " + (s / 345).toFixed(2) + " km";
-  $("summary").replaceChildren(title, details);
-  $("summary").hidden = false;
-  recap = { elapsedSeconds: s, distanceKm: Number((s / 345).toFixed(2)) };
-  workout = null;
-  refreshRun();
-  showPage("chat");
-  celebrateRun();
-  $("chat").scrollTop = $("chat").scrollHeight;
-};
-setInterval(() => {
-  if (workout) refreshRun();
-}, 500);
+// DAVID Running Coach — V2 Editorial Minimal Frontend Controller (zero dependencies)
+// Aligns strictly with @backend API contract (#12), @characters welcome entrance (#20),
+// and @designer Paper Pro V2 spec (#21, #22).
 
-const reaction = $("reaction");
-const celebration = $("celebration");
-function clearReaction() {
-  celebration.pause();
-  reaction.hidden = true;
-}
-function celebrateRun() {
-  if (
-    coaches[selected].name !== "David" ||
-    matchMedia("(prefers-reduced-motion: reduce)").matches
-  )
-    return;
-  reaction.hidden = false;
-  celebration.currentTime = 0;
-  celebration.play().catch(clearReaction);
-}
-celebration.onended = clearReaction;
-select(4, false);
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // Clean natural subtitles (zero 3-adjective AI-slop strings)
+  const CLEAN_COACH_ROLES = {
+    david: "Your running coach",
+    nia: "Endurance coach",
+    luca: "Trail & cadence",
+    mei: "Splits & pace",
+  };
+
+  function coachSubtitle(coach) {
+    if (!coach) return "Running coach";
+    const key = String(coach.id || coach.name || "").toLowerCase();
+    if (CLEAN_COACH_ROLES[key]) return CLEAN_COACH_ROLES[key];
+    return coach.tagline || coach.role || "Custom coach";
+  }
+
+  // Fallback defaults in case /api/coaches is still loading
+  const FALLBACK_COACHES = [
+    {
+      id: "david",
+      name: "David",
+      role: "Your running coach",
+      tagline: "Your running coach",
+      cue: "An easy run sounds good today.",
+      hue: 18,
+      accent: "#EA4B0A",
+      voiceStyle: "warm-direct",
+      voiceId: "POBHtemksfWQbng0",
+      face: "assets/coaches/david-face.png",
+      figure: "assets/coaches/david-figure.png",
+      reactions: {
+        welcome: "assets/coaches/david-welcome.mp4",
+        welcomePoster: "assets/coaches/david-welcome-end.png",
+        celebrate: "assets/coaches/david-celebrate.mp4",
+        listen: "assets/coaches/david-listen.mp4",
+        callout: "assets/coaches/david-callout.mp4",
+        thinking: "assets/coaches/david-thinking.mp4",
+      },
+      custom: false,
+    },
+    {
+      id: "nia",
+      name: "Nia",
+      role: "Endurance coach",
+      tagline: "Endurance coach",
+      cue: "Lace up—let’s build some rhythm today.",
+      hue: 221,
+      accent: "#2563EB",
+      voiceStyle: "energetic-upbeat",
+      voiceId: "NbpkqMVS3CJeq2j8",
+      face: "assets/coaches/nia-face.png",
+      figure: "assets/coaches/nia-figure.png",
+      reactions: {},
+      custom: false,
+    },
+    {
+      id: "luca",
+      name: "Luca",
+      role: "Trail & cadence",
+      tagline: "Trail & cadence",
+      cue: "Breathe easy and let the miles come to you.",
+      hue: 118,
+      accent: "#4F774B",
+      voiceStyle: "calm-steady",
+      voiceId: "dME3IWyZBvmh1n1q",
+      face: "assets/coaches/luca-face.png",
+      figure: "assets/coaches/luca-figure.png",
+      reactions: {},
+      custom: false,
+    },
+    {
+      id: "mei",
+      name: "Mei",
+      role: "Splits & pace",
+      tagline: "Splits & pace",
+      cue: "Let’s check the numbers and dial in your effort.",
+      hue: 6,
+      accent: "#D93829",
+      voiceStyle: "crisp-analytical",
+      voiceId: "MsHBgVs7A2gIyIaY",
+      face: "assets/coaches/mei-face.png",
+      figure: "assets/coaches/mei-figure.png",
+      reactions: {},
+      custom: false,
+    },
+  ];
+
+  const FALLBACK_VOICE_STYLES = [
+    {
+      id: "warm-direct",
+      label: "Warm & direct",
+      description: "Natural cadence · Grounded tone",
+      voiceId: "POBHtemksfWQbng0",
+      voiceName: "Garrett",
+      defaultSample: "Easy rhythm today. Let your shoulders drop and settle in.",
+    },
+    {
+      id: "energetic-upbeat",
+      label: "Energetic & bright",
+      description: "Upbeat momentum · Crisp cues",
+      voiceId: "NbpkqMVS3CJeq2j8",
+      voiceName: "Zoey",
+      defaultSample: "You've got great legs today! Let's build into a smooth negative split.",
+    },
+    {
+      id: "calm-steady",
+      label: "Calm & grounded",
+      description: "Steady breathing · Trail pace",
+      voiceId: "dME3IWyZBvmh1n1q",
+      voiceName: "Toby",
+      defaultSample: "Breathe easy. Keep the effort conversational and enjoy the miles.",
+    },
+    {
+      id: "crisp-analytical",
+      label: "Crisp & analytical",
+      description: "Clear pacing · Heart-rate insight",
+      voiceId: "MsHBgVs7A2gIyIaY",
+      voiceName: "Tamsin",
+      defaultSample: "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
+    },
+  ];
+
+  // App state
+  const sessionId = "demo-" + Math.random().toString(36).slice(2, 8);
+  let coaches = [...FALLBACK_COACHES];
+  let voiceStyles = [...FALLBACK_VOICE_STYLES];
+  let selectedIndex = 0;
+  let voiceState = "off"; // off | connecting | listen | reply
+  let sending = false;
+  let muted = false;
+  let history = [];
+  let minutes = 30;
+  let workout = null;
+  let recap = null;
+  let liveHr = 148;
+  let baselineHr = 137;
+  let activePreviewKey = null;
+  let selectedVibe = "Warm & direct";
+  let selectedStyleId = "warm-direct";
+  let telemetryDebounce = null;
+  let lastRunTelemetrySec = -1;
+  let createReturnTarget = "picker"; // "profile" | "picker"
+  let welcomeState = { coachId: null, status: "idle" }; // "idle" | "playing" | "ended"
+
+  // DOM references
+  const appEl = $("app");
+  const viewHome = $("view-home");
+  const viewSession = $("view-session");
+  const homeWelcomeVideo = $("home-welcome-video");
+  const homeFigure = $("home-figure");
+  const orb = $("orb");
+  const cornerCoach = $("corner-coach");
+  const cornerFigure = $("corner-figure");
+  const cornerVideo = $("corner-video");
+  const profileSheet = $("sheet-profile");
+  const pickerSheet = $("sheet-picker");
+  const createSheet = $("sheet-create");
+  const hrTrigger = $("hr-trigger");
+  const hrPopover = $("hr-popover");
+  const hrSlider = $("hr-slider");
+
+  const prefersReducedMotion = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Bundled David clips ship with true alpha (see design/matting/matte-videos.sh):
+  // HEVC-with-alpha .mov for Safari / iOS WebKit, VP9-with-alpha .webm elsewhere.
+  // Runtime-generated custom clips have no alpha variant and keep their .mp4.
+  const isAppleWebKit =
+    /AppleWebKit/.test(navigator.userAgent) &&
+    !/Chrome|Chromium|CriOS|Edg|Android/.test(navigator.userAgent);
+  function alphaClip(path) {
+    if (!path || !/^assets\/coaches\/david-[a-z]+\.mp4$/.test(path)) return path;
+    const base = path.slice(0, -4);
+    const probe = document.createElement("video");
+    if (isAppleWebKit && probe.canPlayType('video/mp4; codecs="hvc1"')) return `${base}.mov`;
+    if (!isAppleWebKit && probe.canPlayType('video/webm; codecs="vp9"')) return `${base}.webm`;
+    return path;
+  }
+
+  const SAFE_ASSET_RE = /^assets\/[a-zA-Z0-9/_-]+\.(?:png|jpe?g|webp|mp4|webm|mov)$/i;
+  const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+
+  function safeMediaUrl(url, fallback = "assets/coaches/david-figure.png") {
+    if (typeof url !== "string") return fallback;
+    const trimmed = url.trim();
+    if (!trimmed || trimmed.includes("..")) return fallback;
+    if (SAFE_ASSET_RE.test(trimmed) || SAFE_DATA_IMAGE_RE.test(trimmed)) {
+      return trimmed;
+    }
+    return fallback;
+  }
+
+  function safeHexAccent(color, fallback = "#EA4B0A") {
+    return typeof color === "string" && SAFE_HEX_COLOR_RE.test(color.trim())
+      ? color.trim()
+      : fallback;
+  }
+
+  function currentCoach() {
+    return coaches[selectedIndex] || coaches[0];
+  }
+
+  function resolveVoiceName(coach) {
+    const match =
+      voiceStyles.find((s) => s.voiceId === coach?.voiceId) ||
+      voiceStyles.find((s) => s.id === coach?.voiceStyle);
+    return match?.voiceName || "Garrett";
+  }
+
+  function showError(message) {
+    $("coach-error").textContent = message || "";
+  }
+
+  function setAmplitude(level) {
+    const clamped = Math.max(0, Math.min(1, Number(level) || 0));
+    const val = clamped.toFixed(3);
+    orb.style.setProperty("--voice-level", val);
+    cornerCoach.style.setProperty("--voice-level", val);
+  }
+
+  // Shared Gradium TTS player driving both orb & corner Funko Pop amplitude
+  const player = createVoicePlayer({
+    onAmplitude: setAmplitude,
+    onSpeakingChange(isSpeaking) {
+      orb.classList.toggle("is-speaking", isSpeaking);
+      cornerCoach.classList.toggle("is-speaking", isSpeaking);
+      syncVoiceStatusUI();
+      if (!isSpeaking) {
+        clearPreviewPlayingState();
+      }
+    },
+  });
+
+  const voice = voiceSession({
+    player,
+    onTurn: sendTurn,
+    onError: showError,
+    onAmplitude: setAmplitude,
+    onState(nextState) {
+      voiceState = nextState;
+      const isLive = voiceState !== "off";
+      orb.setAttribute("aria-pressed", String(isLive));
+      orb.setAttribute(
+        "aria-label",
+        isLive ? "End live voice session" : "Start live voice session",
+      );
+      orb.classList.toggle("is-reply", voiceState === "reply");
+      $("status").textContent =
+        {
+          off: "Voice off",
+          connecting: "Connecting microphone",
+          listen: "Listening",
+          reply: "Speaking",
+        }[voiceState] || "";
+      syncVoiceStatusUI();
+      syncControls();
+    },
+  });
+
+  function syncVoiceStatusUI() {
+    const statusWrap = $("voice-status");
+    const statusText = $("voice-status-text");
+    const muteBtn = $("voice-mute");
+    const isLive = voiceState !== "off";
+    const isSpeaking = player.isSpeaking();
+
+    if (voiceState === "connecting") {
+      statusWrap.classList.add("is-live");
+      statusText.textContent = "Connecting…";
+    } else if (voiceState === "listen") {
+      statusWrap.classList.add("is-live");
+      statusText.textContent = "Listening";
+    } else if (voiceState === "reply" || isSpeaking) {
+      statusWrap.classList.add("is-live");
+      statusText.textContent = "Speaking";
+    } else if (muted) {
+      statusWrap.classList.remove("is-live");
+      statusText.textContent = "Muted";
+    } else {
+      statusWrap.classList.remove("is-live");
+      statusText.textContent = "Tap orb to talk";
+    }
+
+    if (isLive) {
+      muteBtn.textContent = "Stop";
+      muteBtn.setAttribute("aria-pressed", "true");
+    } else if (muted) {
+      muteBtn.textContent = "Unmute";
+      muteBtn.setAttribute("aria-pressed", "true");
+    } else {
+      muteBtn.textContent = "Mute";
+      muteBtn.setAttribute("aria-pressed", "false");
+    }
+  }
+
+  function syncControls() {
+    const isLive = voiceState !== "off";
+    $("send-btn").disabled = sending || isLive;
+    $("message").disabled = isLive;
+    orb.disabled = sending && !isLive;
+    document.querySelectorAll(".prompt-pill").forEach((btn) => {
+      btn.disabled = sending || isLive;
+    });
+  }
+
+  // =========================================================================
+  // HOME WELCOME ENTRANCE MEDIA (SEAMLESS UNBOXED VIDEO -> SETTLED STILL)
+  // =========================================================================
+  function syncHomeHeroMedia(coach, { replay = false } = {}) {
+    const welcomeClip = safeMediaUrl(coach.reactions?.welcome, "");
+    const welcomePoster = safeMediaUrl(
+      coach.reactions?.welcomePoster || coach.figure || coach.face,
+      "assets/coaches/david-figure.png",
+    );
+
+    if (welcomeClip && !prefersReducedMotion()) {
+      // Do not interrupt an actively playing welcome entrance (e.g. when /api/coaches hydrates right after init)
+      if (
+        !replay &&
+        welcomeState.coachId === coach.id &&
+        welcomeState.status === "playing"
+      ) {
+        return;
+      }
+
+      if (
+        !replay &&
+        welcomeState.coachId === coach.id &&
+        welcomeState.status === "ended"
+      ) {
+        homeWelcomeVideo.pause();
+        homeWelcomeVideo.hidden = true;
+        homeFigure.src = welcomePoster;
+        homeFigure.classList.remove("home-hero-still");
+        homeFigure.alt = `${coach.name} running coach`;
+        homeFigure.hidden = false;
+        return;
+      }
+
+      homeFigure.hidden = true;
+      homeWelcomeVideo.hidden = false;
+      homeWelcomeVideo.poster = welcomePoster;
+      const welcomeSrc = safeMediaUrl(alphaClip(welcomeClip), "");
+      if (welcomeSrc && homeWelcomeVideo.getAttribute("src") !== welcomeSrc) {
+        homeWelcomeVideo.src = welcomeSrc;
+      }
+      homeWelcomeVideo.currentTime = 0;
+      welcomeState = { coachId: coach.id, status: "playing" };
+
+      const showSettledStill = () => {
+        if (welcomeState.coachId !== coach.id) return;
+        welcomeState = { coachId: coach.id, status: "ended" };
+        homeWelcomeVideo.hidden = true;
+        homeFigure.src = welcomePoster;
+        homeFigure.classList.remove("home-hero-still");
+        homeFigure.alt = `${coach.name} running coach`;
+        homeFigure.hidden = false;
+      };
+
+      homeWelcomeVideo.onended = showSettledStill;
+      homeWelcomeVideo.onerror = showSettledStill;
+      homeWelcomeVideo.play().catch(showSettledStill);
+    } else {
+      welcomeState = { coachId: coach.id, status: "idle" };
+      homeWelcomeVideo.pause();
+      homeWelcomeVideo.hidden = true;
+      homeFigure.src = welcomeClip
+        ? welcomePoster
+        : safeMediaUrl(coach.figure || coach.face);
+      homeFigure.classList.toggle("home-hero-still", !welcomeClip);
+      homeFigure.alt = `${coach.name} running coach`;
+      homeFigure.hidden = false;
+    }
+  }
+
+  // =========================================================================
+  // VIEW SWITCHING (HOME <-> LIVE SESSION & CHAT <-> MAP)
+  // =========================================================================
+  function showView(view) {
+    const isHome = view === "home";
+    appEl.dataset.view = view;
+    viewHome.hidden = !isHome;
+    viewSession.hidden = isHome;
+    if (isHome) {
+      hrPopover.hidden = true;
+      hrTrigger.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  function showTab(tab) {
+    if (tab === "map") {
+      clearReactionVideo();
+      hrPopover.hidden = true;
+      hrTrigger.setAttribute("aria-expanded", "false");
+    }
+    const isChat = tab === "chat";
+    $("chat").hidden = !isChat;
+    $("map").hidden = isChat;
+    $("coach-lane").hidden = !isChat;
+    $("composer").hidden = !isChat;
+
+    if (isChat) {
+      $("tab-chat").setAttribute("aria-current", "page");
+      $("tab-map").removeAttribute("aria-current");
+    } else {
+      $("tab-map").setAttribute("aria-current", "page");
+      $("tab-chat").removeAttribute("aria-current");
+    }
+  }
+
+  // =========================================================================
+  // TELEMETRY & LIVE HR DEMO SLIDER
+  // =========================================================================
+  function updateHrUI(hr, baseline = baselineHr) {
+    liveHr = Math.round(hr);
+    baselineHr = Math.round(baseline);
+    const delta = liveHr - baselineHr;
+    const sign = delta >= 0 ? "+" : "";
+
+    $("bpm").textContent = String(liveHr);
+    $("hr-slider-val").textContent = String(liveHr);
+    $("hr-baseline-val").textContent = String(baselineHr);
+    $("profile-watch-status").textContent = `Connected · ${liveHr} bpm`;
+    hrSlider.value = String(liveHr);
+
+    const badge = $("hr-delta-badge");
+    badge.textContent = `${sign}${delta} bpm`;
+    badge.classList.toggle("is-normal", Math.abs(delta) <= 5);
+
+    document.querySelectorAll(".preset-pill").forEach((pill) => {
+      pill.classList.toggle("is-active", Number(pill.dataset.hr) === liveHr);
+    });
+  }
+
+  async function pushTelemetry(hr, source = "demo-slider") {
+    try {
+      const elapsedSec = workout ? seconds() : 900;
+      const distanceKm = workout
+        ? Number((elapsedSec / 345).toFixed(2))
+        : 2.6;
+      const res = await fetch("/api/telemetry", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId,
+          hr: Math.round(hr),
+          elapsedSec,
+          paceSecPerKm: 345,
+          distanceKm,
+          source,
+        }),
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.summaryStats) {
+        updateHrUI(
+          data.summaryStats.currentHr ?? hr,
+          data.summaryStats.baselineHrAtMinute ?? baselineHr,
+        );
+      }
+    } catch {
+      // Keep optimistic UI value on transient error
+    }
+  }
+
+  async function loadInitialTelemetry() {
+    try {
+      const res = await fetch(
+        `/api/telemetry?sessionId=${encodeURIComponent(sessionId)}`,
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.summaryStats) {
+        updateHrUI(
+          data.summaryStats.currentHr,
+          data.summaryStats.baselineHrAtMinute,
+        );
+      }
+    } catch {
+      updateHrUI(liveHr, baselineHr);
+    }
+  }
+
+  hrTrigger.onclick = () => {
+    const nextOpen = hrPopover.hidden;
+    hrPopover.hidden = !nextOpen;
+    hrTrigger.setAttribute("aria-expanded", String(nextOpen));
+  };
+
+  hrSlider.oninput = () => {
+    const val = Number(hrSlider.value);
+    updateHrUI(val, baselineHr);
+    clearTimeout(telemetryDebounce);
+    telemetryDebounce = setTimeout(() => {
+      pushTelemetry(val, "demo-slider");
+    }, 180);
+  };
+
+  document.querySelectorAll(".preset-pill").forEach((pill) => {
+    pill.onclick = () => {
+      const val = Number(pill.dataset.hr);
+      updateHrUI(val, baselineHr);
+      pushTelemetry(val, "demo-preset");
+    };
+  });
+
+  // =========================================================================
+  // COACH SELECTION, PROFILE SYNC & ROSTER RENDERING
+  // =========================================================================
+  function clearReactionVideo() {
+    cornerVideo.pause();
+    cornerVideo.hidden = true;
+    cornerVideo.removeAttribute("src");
+  }
+
+  function playReactionClip(clipPath, reactionName) {
+    const safeClip = safeMediaUrl(alphaClip(clipPath), "");
+    if (!safeClip || prefersReducedMotion()) return;
+    cornerVideo.src = safeClip;
+    cornerVideo.currentTime = 0;
+    cornerVideo.hidden = false;
+    cornerVideo.setAttribute(
+      "aria-label",
+      `${currentCoach().name} ${reactionName || "reaction"} animation`,
+    );
+    cornerVideo.play().catch(clearReactionVideo);
+  }
+
+  cornerVideo.onended = clearReactionVideo;
+  cornerVideo.onerror = clearReactionVideo;
+
+  function updatePlanCopy() {
+    $("home-subcopy").textContent = `Easy ${minutes} min when you’re ready.`;
+    $("map-plan-minutes").textContent = `${minutes} min`;
+  }
+
+  function selectCoach(index, { previewReveal = false, replayWelcome = false } = {}) {
+    clearReactionVideo();
+    selectedIndex = Math.max(0, Math.min(index, coaches.length - 1));
+    const c = currentCoach();
+    showError("");
+
+    const hue = Number.isFinite(c.hue)
+      ? Math.max(0, Math.min(360, Math.round(c.hue)))
+      : 18;
+    const accent = safeHexAccent(c.accent, "#EA4B0A");
+    appEl.style.setProperty("--coach-h", String(hue));
+    appEl.style.setProperty("--coach-accent", accent);
+
+    // Home open canvas hero sync
+    syncHomeHeroMedia(c, { replay: replayWelcome });
+
+    const faceUrl = safeMediaUrl(c.face || c.figure, "assets/coaches/david-face.png");
+    const figureUrl = safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
+
+    // Profile sheet sync
+    $("profile-coach-avatar").src = faceUrl;
+    $("profile-coach-name").textContent = c.name;
+    $("profile-coach-role").textContent = coachSubtitle(c);
+    $("profile-voice-status").textContent = `Gradium · ${resolveVoiceName(c)}`;
+
+    // Live session sync
+    $("name").textContent = c.name;
+    $("message").placeholder = `Message ${c.name}...`;
+    $("portrait").src = faceUrl;
+    cornerFigure.src = figureUrl;
+    cornerFigure.alt = `${c.name} coach character`;
+
+    if (history.length === 0) {
+      const initial = $("initial-dialogue");
+      if (initial) {
+        initial.textContent =
+          c.cue || "Ready when you are—ask about your heart rate or pace.";
+      }
+    }
+
+    [...$("roster").children].forEach((card, k) => {
+      card.setAttribute("aria-pressed", String(k === selectedIndex));
+    });
+
+    if (previewReveal) {
+      orb.classList.remove("reveal");
+      void orb.offsetWidth;
+      orb.classList.add("reveal");
+      $("status").textContent = `${c.name} selected`;
+    }
+  }
+
+  // =========================================================================
+  // GRADIUM VOICE PREVIEW BUTTONS (DOM-ONLY)
+  // =========================================================================
+  function createEqBars() {
+    const wrap = document.createElement("span");
+    wrap.className = "eq-bars";
+    wrap.setAttribute("aria-hidden", "true");
+    wrap.append(
+      document.createElement("span"),
+      document.createElement("span"),
+      document.createElement("span"),
+    );
+    return wrap;
+  }
+
+  function setPreviewButtonIdle(btn, label = "Preview") {
+    const icon = document.createElement("span");
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "▶";
+    btn.replaceChildren(icon, document.createTextNode(` ${label}`));
+  }
+
+  function setPreviewButtonPlaying(btn, label = "Playing") {
+    const text = document.createElement("span");
+    text.textContent = label;
+    btn.replaceChildren(createEqBars(), text);
+  }
+
+  function createCheckIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 14 14");
+    svg.setAttribute("fill", "none");
+    const path = document.createElementNS(ns, "path");
+    path.setAttribute("d", "M3 7.25L5.75 10L11 4.5");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.append(path);
+    return svg;
+  }
+
+  function clearPreviewPlayingState() {
+    activePreviewKey = null;
+    document.querySelectorAll(".voice-preview-btn.is-playing").forEach((btn) => {
+      btn.classList.remove("is-playing");
+      setPreviewButtonIdle(btn, "Preview");
+    });
+    document.querySelectorAll(".style-preview-btn.is-playing").forEach((btn) => {
+      btn.classList.remove("is-playing");
+      setPreviewButtonIdle(btn, "Preview");
+    });
+    document.querySelectorAll(".reply-speak-btn.is-playing").forEach((btn) => {
+      btn.classList.remove("is-playing");
+      btn.textContent = "▶ Listen";
+    });
+  }
+
+  async function toggleVoicePreview({
+    key,
+    button,
+    playingLabel,
+    idleLabel = "Preview",
+    payload,
+  }) {
+    player.unlock();
+    if (activePreviewKey === key && player.isSpeaking()) {
+      player.stop();
+      clearPreviewPlayingState();
+      return;
+    }
+    clearPreviewPlayingState();
+    activePreviewKey = key;
+    button.classList.add("is-playing");
+    setPreviewButtonPlaying(button, playingLabel);
+    await player.speak(payload);
+    if (activePreviewKey === key) {
+      button.classList.remove("is-playing");
+      setPreviewButtonIdle(button, idleLabel);
+      activePreviewKey = null;
+    }
+  }
+
+  function renderRoster() {
+    const rosterEl = $("roster");
+    rosterEl.replaceChildren();
+
+    coaches.forEach((c, idx) => {
+      const card = document.createElement("div");
+      card.className = "coach-card";
+      card.setAttribute("role", "button");
+      card.setAttribute("tabindex", "0");
+      card.setAttribute("aria-pressed", String(idx === selectedIndex));
+
+      const check = document.createElement("span");
+      check.className = "coach-card-check";
+      check.setAttribute("aria-hidden", "true");
+      check.append(createCheckIcon());
+
+      const portraitWrap = document.createElement("div");
+      portraitWrap.className = "coach-card-portrait";
+      const img = document.createElement("img");
+      img.src = safeMediaUrl(c.face || c.figure, "assets/coaches/david-face.png");
+      img.alt = `${c.name} vinyl figure`;
+      img.loading = "lazy";
+      portraitWrap.append(img);
+
+      const body = document.createElement("div");
+      body.className = "coach-card-body";
+
+      const meta = document.createElement("div");
+      meta.className = "coach-card-meta";
+
+      const nameEl = document.createElement("h3");
+      nameEl.className = "coach-card-name";
+      nameEl.textContent = c.name;
+
+      const tagEl = document.createElement("p");
+      tagEl.className = "coach-card-tagline";
+      tagEl.textContent = coachSubtitle(c);
+
+      meta.append(nameEl, tagEl);
+
+      const previewBtn = document.createElement("button");
+      previewBtn.type = "button";
+      previewBtn.className = "voice-preview-btn";
+      setPreviewButtonIdle(previewBtn, "Preview");
+      previewBtn.setAttribute("aria-label", `Preview ${c.name}'s Gradium voice`);
+      previewBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleVoicePreview({
+          key: `coach:${c.id}`,
+          button: previewBtn,
+          playingLabel: "Playing",
+          idleLabel: "Preview",
+          payload: {
+            coach: c.id,
+            voiceId: c.voiceId,
+            style: c.voiceStyle,
+            text: c.cue || `Hey, I'm ${c.name}. Let's get a great run in today.`,
+          },
+        });
+      };
+
+      const activateCard = () => {
+        player.stop();
+        clearPreviewPlayingState();
+        pickerSheet.close();
+        selectCoach(idx, { previewReveal: true });
+      };
+
+      card.onclick = activateCard;
+      card.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activateCard();
+        }
+      };
+
+      body.append(meta, previewBtn);
+      card.append(check, portraitWrap, body);
+      rosterEl.append(card);
+    });
+  }
+
+  function renderVoiceStyles() {
+    const list = $("voice-style-list");
+    list.replaceChildren();
+
+    const stylesToShow = voiceStyles.slice(0, 6);
+    if (!stylesToShow.some((s) => s.id === selectedStyleId) && stylesToShow[0]) {
+      selectedStyleId = stylesToShow[0].id;
+    }
+
+    stylesToShow.forEach((style) => {
+      const row = document.createElement("div");
+      row.className = "voice-style-row";
+      row.setAttribute("role", "radio");
+      row.setAttribute("tabindex", "0");
+      row.setAttribute("aria-checked", String(style.id === selectedStyleId));
+
+      const info = document.createElement("div");
+      info.className = "voice-style-info";
+      const label = document.createElement("span");
+      label.className = "voice-style-label";
+      label.textContent = style.label;
+      const desc = document.createElement("span");
+      desc.className = "voice-style-desc";
+      desc.textContent = style.description || style.voiceName || "";
+      info.append(label, desc);
+
+      const previewBtn = document.createElement("button");
+      previewBtn.type = "button";
+      previewBtn.className = "style-preview-btn";
+      setPreviewButtonIdle(previewBtn, "Preview");
+      previewBtn.setAttribute("aria-label", `Preview ${style.label} voice`);
+      previewBtn.onclick = (e) => {
+        e.stopPropagation();
+        toggleVoicePreview({
+          key: `style:${style.id}`,
+          button: previewBtn,
+          playingLabel: "Playing",
+          idleLabel: "Preview",
+          payload: {
+            voiceId: style.voiceId,
+            style: style.id,
+            text:
+              style.defaultSample ||
+              "Easy rhythm today. Let your shoulders drop and settle in.",
+          },
+        });
+      };
+
+      const selectStyle = () => {
+        selectedStyleId = style.id;
+        [...list.children].forEach((el, k) => {
+          el.setAttribute(
+            "aria-checked",
+            String(stylesToShow[k].id === selectedStyleId),
+          );
+        });
+      };
+
+      row.onclick = selectStyle;
+      row.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          selectStyle();
+        }
+      };
+
+      row.append(info, previewBtn);
+      list.append(row);
+    });
+  }
+
+  async function loadCoaches() {
+    try {
+      const res = await fetch("/api/coaches");
+      if (!res.ok) throw new Error("Failed to load coaches");
+      const data = await res.json();
+      if (Array.isArray(data.coaches) && data.coaches.length > 0) {
+        const previousId = currentCoach()?.id || "david";
+        coaches = data.coaches;
+        const found = coaches.findIndex((c) => c.id === previousId);
+        selectedIndex = found >= 0 ? found : 0;
+      }
+      if (Array.isArray(data.voiceStyles) && data.voiceStyles.length > 0) {
+        voiceStyles = data.voiceStyles;
+      }
+    } catch {
+      // Keep fallback roster so UI is always immediately usable
+    }
+    renderRoster();
+    renderVoiceStyles();
+    selectCoach(selectedIndex, { previewReveal: false });
+  }
+
+  // =========================================================================
+  // SAFE INLINE F13 ESPRESSO SVG CHART RENDERING (STRICT ALLOWLIST)
+  // =========================================================================
+  const ALLOWED_SVG_TAGS = new Set([
+    "svg",
+    "g",
+    "defs",
+    "lineargradient",
+    "radialgradient",
+    "stop",
+    "clippath",
+    "path",
+    "line",
+    "polyline",
+    "polygon",
+    "rect",
+    "circle",
+    "ellipse",
+    "text",
+    "tspan",
+    "title",
+    "desc",
+  ]);
+  const BLOCKED_SVG_ATTRS = new Set([
+    "style",
+    "href",
+    "xlink:href",
+    "src",
+    "xmlns:xlink",
+  ]);
+  const DANGEROUS_SVG_VAL_RE =
+    /(?:javascript:|vbscript:|data:|expression\s*\(|@import)/i;
+  const SAFE_LOCAL_URL_RE = /^url\(#[-A-Za-z0-9_]+\)$/i;
+
+  function mountSafeSvg(container, rawSvg) {
+    if (
+      typeof rawSvg !== "string" ||
+      rawSvg.length > 200_000 ||
+      !rawSvg.includes("<svg")
+    ) {
+      return false;
+    }
+    try {
+      const doc = new DOMParser().parseFromString(rawSvg, "image/svg+xml");
+      const parsedSvg = doc.documentElement;
+      if (
+        !parsedSvg ||
+        parsedSvg.tagName.toLowerCase() !== "svg" ||
+        doc.querySelector("parsererror")
+      ) {
+        return false;
+      }
+
+      // Remove any disallowed elements before attribute scrubbing
+      for (const node of [...parsedSvg.querySelectorAll("*")]) {
+        if (!ALLOWED_SVG_TAGS.has(node.tagName.toLowerCase())) {
+          node.remove();
+        }
+      }
+
+      // Scrub attributes on root <svg> AND all surviving descendants
+      for (const el of [parsedSvg, ...parsedSvg.querySelectorAll("*")]) {
+        for (const attr of [...el.attributes]) {
+          const name = attr.name.toLowerCase();
+          const val = attr.value.trim();
+          const isBlockedAttr =
+            name.startsWith("on") || BLOCKED_SVG_ATTRS.has(name);
+          const hasUnsafeUrl =
+            /url\s*\(/i.test(val) && !SAFE_LOCAL_URL_RE.test(val);
+          if (isBlockedAttr || DANGEROUS_SVG_VAL_RE.test(val) || hasUnsafeUrl) {
+            el.removeAttribute(attr.name);
+          }
+        }
+      }
+
+      if (!parsedSvg.getAttribute("viewBox")) {
+        const w = parseFloat(parsedSvg.getAttribute("width")) || 340;
+        const h = parseFloat(parsedSvg.getAttribute("height")) || 160;
+        parsedSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      }
+      parsedSvg.removeAttribute("width");
+      parsedSvg.removeAttribute("height");
+      parsedSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+
+      container.replaceChildren(document.importNode(parsedSvg, true));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function appendUserBubble(text) {
+    const p = document.createElement("p");
+    p.className = "user-bubble";
+    p.textContent = text;
+    $("messages").append(p);
+    scrollChatToBottom();
+  }
+
+  function appendCoachTurn(turn) {
+    const wrap = document.createElement("div");
+    wrap.className = "coach-turn";
+
+    const p = document.createElement("p");
+    p.className = "coach-reply-text";
+    p.textContent = turn.reply;
+    wrap.append(p);
+
+    if (turn.chart && turn.chart.svg) {
+      const card = document.createElement("figure");
+      card.className = "chart-card";
+
+      const head = document.createElement("div");
+      head.className = "chart-card-head";
+
+      const title = document.createElement("figcaption");
+      title.className = "chart-card-title";
+      title.textContent = turn.chart.title || "Heart rate vs. normal";
+      head.append(title);
+
+      if (
+        turn.chart.metric === "hr_comparison" &&
+        Number.isFinite(turn.chart.summary?.deltaBpm)
+      ) {
+        const d = turn.chart.summary.deltaBpm;
+        const deltaText = document.createElement("span");
+        deltaText.className = "delta-inline tabular";
+        deltaText.classList.toggle("is-normal", Math.abs(d) <= 5);
+        deltaText.textContent = `${d >= 0 ? "+" : ""}${d} bpm`;
+        head.append(deltaText);
+      }
+
+      const svgWrap = document.createElement("div");
+      svgWrap.className = "chart-svg-wrap";
+      const mounted = mountSafeSvg(svgWrap, turn.chart.svg);
+
+      const foot = document.createElement("div");
+      foot.className = "chart-card-foot";
+      const sub = document.createElement("span");
+      const sourceLabel =
+        turn.chart.source === "espresso" ? "F13 Espresso" : "Telemetry";
+      sub.textContent = turn.chart.subtitle
+        ? `${turn.chart.subtitle} · ${sourceLabel}`
+        : `Watch · Strava 30d avg · ${sourceLabel}`;
+      foot.append(sub);
+
+      if (mounted) {
+        card.append(head, svgWrap, foot);
+        wrap.append(card);
+      }
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "reply-actions";
+    const speakBtn = document.createElement("button");
+    speakBtn.type = "button";
+    speakBtn.className = "reply-speak-btn";
+    speakBtn.textContent = "▶ Listen";
+    const replyKey = `reply:${Date.now()}:${Math.random()}`;
+    speakBtn.onclick = async () => {
+      player.unlock();
+      if (activePreviewKey === replyKey && player.isSpeaking()) {
+        player.stop();
+        clearPreviewPlayingState();
+        return;
+      }
+      clearPreviewPlayingState();
+      activePreviewKey = replyKey;
+      speakBtn.classList.add("is-playing");
+      speakBtn.textContent = "■ Stop";
+      await player.speak({
+        text: turn.reply,
+        voiceId: turn.voiceId || currentCoach().voiceId,
+        style: turn.voiceStyle || currentCoach().voiceStyle,
+        coach: turn.coachId || currentCoach().id,
+      });
+      if (activePreviewKey === replyKey) {
+        speakBtn.classList.remove("is-playing");
+        speakBtn.textContent = "▶ Listen";
+        activePreviewKey = null;
+      }
+    };
+    actions.append(speakBtn);
+    wrap.append(actions);
+
+    $("messages").append(wrap);
+    scrollChatToBottom();
+  }
+
+  function showThinkingIndicator() {
+    const el = document.createElement("div");
+    el.className = "thinking-turn";
+    el.id = "thinking-indicator";
+    const label = document.createElement("span");
+    label.textContent = `${currentCoach().name} is checking`;
+    const dots = document.createElement("span");
+    dots.className = "thinking-dots";
+    dots.setAttribute("aria-hidden", "true");
+    dots.append(
+      document.createElement("span"),
+      document.createElement("span"),
+      document.createElement("span"),
+    );
+    el.append(label, dots);
+    $("messages").append(el);
+    scrollChatToBottom();
+    return el;
+  }
+
+  function scrollChatToBottom() {
+    const chat = $("chat");
+    chat.scrollTop = chat.scrollHeight;
+  }
+
+  // =========================================================================
+  // CORE CONVERSATION TURN (/api/turn)
+  // =========================================================================
+  async function sendTurn(input, signal) {
+    if (sending) throw new Error("Wait for the current turn to finish.");
+    sending = true;
+    syncControls();
+    showError("");
+    player.unlock();
+    if (!hrPopover.hidden) {
+      hrPopover.hidden = true;
+      hrTrigger.setAttribute("aria-expanded", "false");
+    }
+
+    let optimisticShown = false;
+    if (input.text) {
+      appendUserBubble(input.text);
+      optimisticShown = true;
+    }
+    const thinkingEl = showThinkingIndicator();
+
+    try {
+      const coach = currentCoach();
+      const snapshot = {
+        source: "simulated",
+        phase: workout
+          ? workout.paused
+            ? "paused"
+            : "running"
+          : recap
+            ? "debrief"
+            : "planning",
+        planMinutes: minutes,
+        elapsedSeconds: workout ? seconds() : 900,
+        paceSecondsPerKm: 345,
+        sampleHeartRate: liveHr,
+        lastRun: recap,
+      };
+
+      const response = await fetch("/api/turn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input,
+          coach: coach.id,
+          sessionId,
+          history,
+          workout: snapshot,
+        }),
+        signal,
+      });
+
+      const turn = await response.json();
+      if (!response.ok) {
+        throw new Error(turn.error || "Could not reach the coach.");
+      }
+
+      thinkingEl.remove();
+
+      const message = input.text || turn.transcript || "(Voice message)";
+      if (!optimisticShown) {
+        appendUserBubble(message);
+      }
+
+      appendCoachTurn(turn);
+
+      history = [
+        ...history,
+        { role: "user", text: message },
+        { role: "model", text: turn.reply },
+      ].slice(-12);
+
+      if (turn.planMinutes && !workout) {
+        minutes = turn.planMinutes;
+        updatePlanCopy();
+      }
+
+      if (turn.telemetrySummary) {
+        updateHrUI(
+          turn.telemetrySummary.currentHr ?? liveHr,
+          turn.telemetrySummary.baselineHrAtMinute ?? baselineHr,
+        );
+      }
+
+      if (turn.reactionClip) {
+        playReactionClip(turn.reactionClip, turn.reaction);
+      }
+
+      if (voiceState === "off" && !muted && turn.reply) {
+        player.speak({
+          text: turn.reply,
+          voiceId: turn.voiceId || coach.voiceId,
+          style: turn.voiceStyle || coach.voiceStyle,
+          coach: turn.coachId || coach.id,
+        });
+      }
+
+      return turn;
+    } catch (error) {
+      thinkingEl.remove();
+      throw error;
+    } finally {
+      sending = false;
+      syncControls();
+    }
+  }
+
+  // =========================================================================
+  // CREATE CUSTOM FUNKO POP COACH (/api/coaches/custom)
+  // =========================================================================
+  document.querySelectorAll(".vibe-pill").forEach((pill) => {
+    pill.onclick = () => {
+      selectedVibe = pill.dataset.vibe || pill.textContent.trim();
+      document.querySelectorAll(".vibe-pill").forEach((p) => {
+        p.setAttribute("aria-checked", String(p === pill));
+      });
+    };
+  });
+
+  $("create-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const nameInput = $("custom-name");
+    const appearanceInput = $("custom-appearance");
+    const errorEl = $("create-error");
+    const submitBtn = $("create-submit");
+    const submitLabel = $("create-submit-label");
+    const spinner = submitBtn.querySelector(".cta-spinner");
+
+    const name = nameInput.value.trim();
+    const appearance = appearanceInput.value.trim();
+    errorEl.textContent = "";
+
+    if (!name) {
+      errorEl.textContent = "Give your coach a name first.";
+      nameInput.focus();
+      return;
+    }
+
+    const chosenStyle = voiceStyles.find((s) => s.id === selectedStyleId);
+
+    player.stop();
+    clearPreviewPlayingState();
+    submitBtn.disabled = true;
+    nameInput.disabled = true;
+    appearanceInput.disabled = true;
+    spinner.hidden = false;
+    submitLabel.textContent = "Sculpting vinyl coach…";
+
+    try {
+      const response = await fetch("/api/coaches/custom", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          vibe: selectedVibe,
+          appearance,
+          voiceStyle: selectedStyleId,
+          gradiumVoiceId: chosenStyle?.voiceId || null,
+          generateClip: true,
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.coach) {
+        throw new Error(data.error || "Could not create custom coach.");
+      }
+
+      coaches.push(data.coach);
+      renderRoster();
+      const newIndex = coaches.length - 1;
+      history = [];
+      $("messages").replaceChildren();
+      selectCoach(newIndex, { previewReveal: true });
+
+      nameInput.value = "";
+      appearanceInput.value = "";
+      createSheet.close();
+      pickerSheet.close();
+      profileSheet.close();
+
+      showView("session");
+      showTab("chat");
+
+      const welcomeTurn = {
+        reply: `Hey! I'm ${data.coach.name}. ${data.coach.cue || "Ready when you are—let's run together."}`,
+        voiceId: data.coach.voiceId || chosenStyle?.voiceId,
+        voiceStyle: data.coach.voiceStyle || selectedStyleId,
+        coachId: data.coach.id,
+      };
+      appendCoachTurn(welcomeTurn);
+
+      if (!muted) {
+        player.speak({
+          text: welcomeTurn.reply,
+          voiceId: welcomeTurn.voiceId,
+          style: welcomeTurn.voiceStyle,
+          coach: data.coach.id,
+        });
+      }
+    } catch (error) {
+      errorEl.textContent =
+        error.message || "Could not create coach. Try again.";
+    } finally {
+      submitBtn.disabled = false;
+      nameInput.disabled = false;
+      appearanceInput.disabled = false;
+      spinner.hidden = true;
+      submitLabel.textContent = "Create & start session";
+    }
+  };
+
+  // =========================================================================
+  // EVENT WIRING: NAVIGATION, SHEETS, VOICE, COMPOSER, WORKOUT
+  // =========================================================================
+  $("home-start").onclick = () => {
+    player.unlock();
+    showView("session");
+    showTab("chat");
+  };
+
+  $("btn-home").onclick = () => {
+    showView("home");
+  };
+
+  function openProfile() {
+    player.unlock();
+    profileSheet.showModal();
+  }
+
+  function openPicker() {
+    player.unlock();
+    profileSheet.close();
+    pickerSheet.showModal();
+    const activeCard = $("roster").children[selectedIndex];
+    if (activeCard) activeCard.focus();
+  }
+
+  function openCreate(returnTo = "picker") {
+    player.stop();
+    clearPreviewPlayingState();
+    createReturnTarget = returnTo;
+    profileSheet.close();
+    pickerSheet.close();
+    createSheet.showModal();
+    $("custom-name").focus();
+  }
+
+  $("home-profile-btn").onclick = openProfile;
+  $("session-profile-btn").onclick = openProfile;
+  $("close-profile").onclick = () => profileSheet.close();
+
+  $("profile-change-coach").onclick = openPicker;
+  $("profile-create-coach").onclick = () => openCreate("profile");
+
+  $("profile-hr-demo").onclick = () => {
+    profileSheet.close();
+    showView("session");
+    showTab("chat");
+    hrPopover.hidden = false;
+    hrTrigger.setAttribute("aria-expanded", "true");
+    hrSlider.focus();
+  };
+
+  $("back-to-profile").onclick = () => {
+    player.stop();
+    clearPreviewPlayingState();
+    pickerSheet.close();
+    openProfile();
+  };
+
+  $("close-picker").onclick = () => {
+    player.stop();
+    clearPreviewPlayingState();
+    pickerSheet.close();
+  };
+
+  $("open-create").onclick = () => openCreate("picker");
+
+  $("back-from-create").onclick = () => {
+    player.stop();
+    clearPreviewPlayingState();
+    createSheet.close();
+    if (createReturnTarget === "profile") openProfile();
+    else openPicker();
+  };
+
+  $("close-create").onclick = () => {
+    player.stop();
+    clearPreviewPlayingState();
+    createSheet.close();
+  };
+
+  // Close dialogs on backdrop click
+  [profileSheet, pickerSheet, createSheet].forEach((dlg) => {
+    dlg.addEventListener("click", (e) => {
+      if (e.target === dlg) {
+        player.stop();
+        clearPreviewPlayingState();
+        dlg.close();
+      }
+    });
+  });
+
+  orb.onclick = () => {
+    showError("");
+    player.unlock();
+    if (voiceState !== "off") {
+      voice.stop();
+    } else if (!sending) {
+      muted = false;
+      voice.start();
+    }
+  };
+
+  $("voice-mute").onclick = () => {
+    if (voiceState !== "off") {
+      voice.stop();
+      return;
+    }
+    muted = !muted;
+    if (muted) {
+      player.stop();
+      clearPreviewPlayingState();
+    }
+    syncVoiceStatusUI();
+  };
+
+  $("composer").onsubmit = async (event) => {
+    event.preventDefault();
+    const field = $("message");
+    const text = field.value.trim();
+    if (!text || sending || voiceState !== "off") return;
+    field.value = "";
+    try {
+      await sendTurn({ text });
+    } catch (error) {
+      showError(error.message || "The coach is offline. Try again.");
+    }
+  };
+
+  document.querySelectorAll(".prompt-pill").forEach((pill) => {
+    pill.onclick = async () => {
+      const prompt = pill.dataset.prompt;
+      if (!prompt || sending || voiceState !== "off") return;
+      try {
+        await sendTurn({ text: prompt });
+      } catch (error) {
+        showError(error.message || "The coach is offline. Try again.");
+      }
+    };
+  });
+
+  $("tab-chat").onclick = () => showTab("chat");
+  $("tab-map").onclick = () => showTab("map");
+
+  // =========================================================================
+  // WORKOUT TIMER & MAP TAB
+  // =========================================================================
+  function seconds() {
+    if (!workout) return 0;
+    return Math.floor(
+      (workout.elapsedMs +
+        (workout.paused ? 0 : Date.now() - workout.startedAt)) /
+        1000,
+    );
+  }
+
+  function formatClock(s) {
+    return (
+      String(Math.floor(s / 60)).padStart(2, "0") +
+      ":" +
+      String(s % 60).padStart(2, "0")
+    );
+  }
+
+  function refreshRun() {
+    const s = seconds();
+    $("elapsed").textContent = formatClock(s);
+    $("distance").textContent = (s / 345).toFixed(2) + " km";
+
+    if (workout && !workout.paused) {
+      const simulatedHr = 128 + Math.min(28, Math.floor(s / 5));
+      updateHrUI(simulatedHr, baselineHr);
+      if (s > 0 && s % 5 === 0 && s !== lastRunTelemetrySec) {
+        lastRunTelemetrySec = s;
+        pushTelemetry(simulatedHr, "workout-timer");
+      }
+    }
+
+    $("run-state").textContent = workout
+      ? workout.paused
+        ? "Paused"
+        : "Live run"
+      : "Planned route";
+    $("map-start").hidden = Boolean(workout);
+    $("pause").hidden = $("finish").hidden = !workout;
+    $("pause").textContent = workout?.paused ? "Resume" : "Pause";
+  }
+
+  function startRun() {
+    if (!workout) {
+      workout = { startedAt: Date.now(), elapsedMs: 0, paused: false };
+      lastRunTelemetrySec = -1;
+      $("summary").hidden = true;
+    }
+    refreshRun();
+    showTab("map");
+  }
+
+  $("map-start").onclick = startRun;
+
+  $("pause").onclick = () => {
+    if (!workout) return;
+    if (workout.paused) workout.startedAt = Date.now();
+    else workout.elapsedMs += Date.now() - workout.startedAt;
+    workout.paused = !workout.paused;
+    refreshRun();
+  };
+
+  $("finish").onclick = () => {
+    if (!workout) return;
+    const s = seconds();
+    const title = document.createElement("h3");
+    title.textContent = "Run recap";
+    const details = document.createElement("p");
+    details.textContent = `Canal loop · ${formatClock(s)} · ${(s / 345).toFixed(2)} km`;
+    $("summary").replaceChildren(title, details);
+    $("summary").hidden = false;
+
+    recap = { elapsedSeconds: s, distanceKm: Number((s / 345).toFixed(2)) };
+    workout = null;
+    refreshRun();
+    showTab("chat");
+
+    const celebrateClip = currentCoach().reactions?.celebrate;
+    if (celebrateClip) {
+      playReactionClip(celebrateClip, "celebrate");
+    }
+    scrollChatToBottom();
+  };
+
+  setInterval(() => {
+    if (workout) refreshRun();
+  }, 500);
+
+  // =========================================================================
+  // INIT
+  // =========================================================================
+  renderRoster();
+  renderVoiceStyles();
+  selectCoach(0, { previewReveal: false });
+  updatePlanCopy();
+  syncVoiceStatusUI();
+  syncControls();
+  loadCoaches();
+  loadInitialTelemetry();
+})();

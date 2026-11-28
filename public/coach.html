@@ -1,118 +1,705 @@
 <!doctype html>
 <html lang="en">
-  <meta charset="utf-8" /><meta
-    name="viewport"
-    content="width=device-width,initial-scale=1"
-  /><title>DAVID · Running coach preview</title>
-  <link rel="stylesheet" href="coach.css" />
-  <main>
-    <article>
-      <div class="chips">
-        <span><b>●</b> Watch</span
-        ><span
-          >♥ <span id="bpm" style="border: 0; padding: 0">68</span> bpm</span
-        ><span>Strava</span><small class="demo">Sample workout</small>
-      </div>
-      <div class="identity">
-        <button
-          class="orb"
-          id="orb"
-          aria-label="Start voice session"
-          aria-pressed="false"
-        >
-          <img id="portrait" alt="" /></button
-        ><button class="identity-name" id="picker" aria-haspopup="dialog">
-          <span id="name">Steady</span><span aria-hidden="true">⌄</span>
-        </button>
-      </div>
-      <section id="chat" class="screen" aria-label="Chat">
-        <p class="dialogue">How do your legs feel?</p>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>David · Running Coach</title>
+    <link rel="stylesheet" href="coach.css" />
+  </head>
+  <body>
+    <main class="app-frame">
+      <article class="phone-shell" id="app" data-view="home">
+        <!-- SCREEN 01: HOME (OPEN UNBOXED CANVAS) -->
+        <section id="view-home" class="home-view" aria-label="Home">
+          <header class="home-topbar">
+            <button
+              type="button"
+              class="circle-btn circle-btn-home-profile"
+              id="home-profile-btn"
+              aria-haspopup="dialog"
+              aria-label="Open profile and settings"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle
+                  cx="10"
+                  cy="6.75"
+                  r="3"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                />
+                <path
+                  d="M4.25 16.25C4.85 13.45 7.15 11.75 10 11.75C12.85 11.75 15.15 13.45 15.75 16.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </header>
 
-        <p id="cue" hidden></p>
-        <figure class="chart">
-          <figcaption>Distance this week · 24 km</figcaption>
-          <svg
-            viewBox="0 0 336 68"
-            role="img"
-            aria-label="Running distance: Monday 3, Tuesday 5, Wednesday 2, Thursday 4, Friday 6, Saturday 1, Sunday 3 kilometers"
-          >
-            <path d="M4 62H332" fill="none" stroke="#ddd8d0" />
-            <path
-              d="M4 38L59 20L113 47L168 29L223 11L277 56L332 38"
-              fill="none"
-              stroke="#e35616"
-              stroke-width="2.5"
+          <div class="hero-stage">
+            <video
+              id="home-welcome-video"
+              class="home-hero-media"
+              poster="assets/coaches/david-welcome-end.png"
+              autoplay
+              muted
+              playsinline
+              aria-label="David welcomes you back"
+            ></video>
+            <img
+              id="home-figure"
+              class="home-hero-media home-hero-still"
+              src="assets/coaches/david-welcome-end.png"
+              alt="David running coach figure"
+              hidden
             />
-            <circle cx="332" cy="38" r="4" fill="#e35616" />
+          </div>
+
+          <div class="home-copy">
+            <h1 id="home-headline">Welcome back, Fynn.</h1>
+            <p class="home-subcopy" id="home-subcopy">
+              Easy 30 min when you’re ready.
+            </p>
+          </div>
+
+          <div class="home-actions">
+            <button type="button" class="cta-primary" id="home-start">
+              <svg
+                class="cta-mic-icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                aria-hidden="true"
+              >
+                <rect
+                  x="7"
+                  y="2.75"
+                  width="6"
+                  height="9.5"
+                  rx="3"
+                  fill="currentColor"
+                />
+                <path
+                  d="M4.5 9.75C4.5 12.7876 6.96243 15.25 10 15.25C13.0376 15.25 15.5 12.7876 15.5 9.75"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+                <path
+                  d="M10 15.25V17.75"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <span>Start session</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- SCREEN 02: LIVE SESSION (CHAT + MAP TABS) -->
+        <section
+          id="view-session"
+          class="session-view"
+          aria-label="Live session"
+          hidden
+        >
+          <header class="session-topbar">
+            <button
+              type="button"
+              class="circle-btn"
+              id="btn-home"
+              aria-label="Back to Home"
+              title="Back to Home"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="M3.75 9.25L10 4L16.25 9.25V15.5C16.25 16.0523 15.8023 16.5 15.25 16.5H12.25V12.25H7.75V16.5H4.75C4.19772 16.5 3.75 16.0523 3.75 15.5V9.25Z"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="hr-pill"
+              id="hr-trigger"
+              aria-expanded="false"
+              aria-controls="hr-popover"
+              aria-label="Live heart rate, tap to adjust demo sensor"
+            >
+              <svg
+                class="hr-heart-icon"
+                viewBox="0 0 18 18"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M9 15.25C9 15.25 2.5 11.15 2.5 6.45C2.5 4.45 4.05 2.9 6 2.9C7.22 2.9 8.28 3.52 9 4.45C9.72 3.52 10.78 2.9 12 2.9C13.95 2.9 15.5 4.45 15.5 6.45C15.5 11.15 9 15.25 9 15.25Z"
+                  fill="currentColor"
+                />
+              </svg>
+              <strong class="hr-value tabular" id="bpm">148</strong>
+              <span class="hr-unit">bpm</span>
+              <svg
+                class="hr-chevron"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M4.5 6.25L8 9.75L11.5 6.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="circle-btn"
+              id="session-profile-btn"
+              aria-haspopup="dialog"
+              aria-label="Open profile and settings"
+              title="Profile and settings"
+            >
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle
+                  cx="10"
+                  cy="6.75"
+                  r="3"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                />
+                <path
+                  d="M4.25 16.25C4.85 13.45 7.15 11.75 10 11.75C12.85 11.75 15.15 13.45 15.75 16.25"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                />
+              </svg>
+            </button>
+          </header>
+
+          <!-- LIVE HR DEMO POPOVER -->
+          <div
+            id="hr-popover"
+            class="hr-popover"
+            role="region"
+            aria-label="Heart rate demo"
+            hidden
+          >
+            <div class="hr-popover-head">
+              <div>
+                <span class="hr-popover-title">Heart rate demo</span>
+                <p class="hr-popover-meta" id="hr-delta-meta">
+                  Now <strong class="tabular" id="hr-slider-val">148</strong> bpm
+                  · Normal <span class="tabular" id="hr-baseline-val">137</span>
+                  bpm
+                </p>
+              </div>
+              <span class="delta-inline tabular" id="hr-delta-badge">+11 bpm</span>
+            </div>
+            <input
+              type="range"
+              id="hr-slider"
+              class="hr-slider"
+              min="60"
+              max="195"
+              step="1"
+              value="148"
+              aria-label="Simulated live heart rate in bpm"
+            />
+            <div class="hr-presets">
+              <button type="button" class="preset-pill" data-hr="136">
+                Normal 136
+              </button>
+              <button type="button" class="preset-pill" data-hr="154">
+                Elevated 154
+              </button>
+              <button type="button" class="preset-pill" data-hr="172">
+                Sprint 172
+              </button>
+            </div>
+          </div>
+
+          <!-- ACTIVE VOICE ORB & COACH HEADER -->
+          <div class="identity-header">
+            <div class="identity-left">
+              <button
+                type="button"
+                class="orb"
+                id="orb"
+                aria-label="Start voice session"
+                aria-pressed="false"
+              >
+                <span class="orb-core" aria-hidden="true"></span>
+                <img id="portrait" src="assets/coaches/david-face.png" alt="" />
+              </button>
+              <div class="identity-meta">
+                <h2 class="identity-name" id="name">David</h2>
+                <p class="voice-status" id="voice-status">
+                  <span id="voice-status-text">Tap orb to talk</span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              class="mute-pill"
+              id="voice-mute"
+              aria-pressed="false"
+            >
+              Mute
+            </button>
+          </div>
+
+          <!-- CHAT TAB -->
+          <section id="chat" class="screen chat-screen" aria-label="Chat">
+            <div id="messages" class="messages" aria-live="polite">
+              <p class="dialogue" id="initial-dialogue">
+                An easy run sounds good today. Ask about your heart rate, pace,
+                or today’s Canal loop.
+              </p>
+            </div>
+
+            <div id="summary" class="end-summary" hidden></div>
+          </section>
+
+          <!-- DEDICATED NON-OVERLAPPING PROMPT & UNBOXED CORNER COACH LANE -->
+          <div class="coach-lane" id="coach-lane">
+            <div
+              class="prompt-pills"
+              id="prompt-pills"
+              aria-label="Quick questions"
+            >
+              <button
+                type="button"
+                class="prompt-pill"
+                data-prompt="Is my heart rate higher now than normally at this time?"
+              >
+                Is my HR higher than normal?
+              </button>
+              <button
+                type="button"
+                class="prompt-pill"
+                data-prompt="How's my pace trend?"
+              >
+                How’s my pace trend?
+              </button>
+              <button
+                type="button"
+                class="prompt-pill"
+                data-prompt="I only have 20 minutes today—shorten the run."
+              >
+                Shorten to 20 min
+              </button>
+            </div>
+
+            <div
+              class="corner-coach"
+              id="corner-coach"
+              aria-live="off"
+              title="Active running coach"
+            >
+              <img
+                id="corner-figure"
+                src="assets/coaches/david-figure.png"
+                alt="David coach character"
+              />
+              <video
+                id="corner-video"
+                preload="none"
+                muted
+                playsinline
+                hidden
+                aria-label="Coach reaction animation"
+              ></video>
+            </div>
+          </div>
+
+          <p id="coach-error" class="coach-error" role="alert"></p>
+
+          <!-- COMPOSER -->
+          <form class="composer" id="composer">
+            <input
+              id="message"
+              type="text"
+              maxlength="300"
+              autocomplete="off"
+              aria-label="Message coach"
+              placeholder="Message David..."
+            />
+            <button
+              type="submit"
+              class="send-btn"
+              id="send-btn"
+              aria-label="Send message"
+            >
+              <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                <path
+                  d="M9 14V4M9 4L4.75 8.25M9 4L13.25 8.25"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </form>
+
+          <!-- MAP TAB -->
+          <section id="map" class="screen map-screen" aria-label="Map" hidden>
+            <div class="map-head">
+              <h2>Canal loop</h2>
+              <small id="run-state">Planned route</small>
+            </div>
+            <img
+              class="map-img"
+              src="assets/canal-map.jpg"
+              alt="Illustrated canal loop highlighted in orange"
+            />
+            <div class="map-metrics">
+              <div class="pace-readout">
+                <strong class="big tabular" id="pace">5:45</strong>
+                <span class="pace-unit">/km</span>
+              </div>
+              <p class="run-meta tabular">
+                <span id="distance">0.00 km</span> ·
+                <span id="elapsed">00:00</span> ·
+                <span id="map-plan-minutes">30 min</span>
+              </p>
+            </div>
+            <div class="run-actions">
+              <button type="button" class="action" id="map-start">
+                Start run
+              </button>
+              <button type="button" class="subaction" id="pause" hidden>
+                Pause
+              </button>
+              <button type="button" class="subaction" id="finish" hidden>
+                Finish run
+              </button>
+            </div>
+          </section>
+
+          <!-- BOTTOM TAB BAR -->
+          <nav class="nav" aria-label="Views">
+            <button type="button" id="tab-chat" aria-current="page">
+              Chat
+            </button>
+            <button type="button" id="tab-map">Map</button>
+          </nav>
+
+          <span class="sr" id="status" role="status"></span>
+        </section>
+      </article>
+    </main>
+
+    <!-- SCREEN 03: PROFILE & SETTINGS SHEET -->
+    <dialog
+      class="sheet sheet-profile"
+      id="sheet-profile"
+      aria-labelledby="profile-sheet-title"
+    >
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <header class="sheet-header">
+        <h2 id="profile-sheet-title">Profile</h2>
+        <button
+          type="button"
+          class="sheet-circle-btn"
+          id="close-profile"
+          aria-label="Close profile"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            />
           </svg>
-          <div aria-hidden="true" class="days">
-            <span>M</span><span>T</span><span>W</span><span>T</span
-            ><span>F</span><span>S</span><span>S</span>
-          </div>
-        </figure>
-        <div id="messages" aria-live="polite"></div>
-        <div id="summary" class="end-summary" hidden></div>
-        <div id="reaction" hidden>
-          <video
-            id="celebration"
-            preload="none"
-            muted
-            playsinline
-            src="assets/celebrate.mp4"
-            aria-label="David celebrates the run"
-          ></video>
-        </div>
-        <div class="plan">
+        </button>
+      </header>
+
+      <div class="sheet-scroll profile-scroll">
+        <div class="profile-identity">
+          <div class="profile-monogram" aria-hidden="true">F</div>
           <div>
-            <b id="plan-title">Easy run</b
-            ><small id="minutes">30 min · Canal loop</small>
+            <strong class="profile-name">Fynn</strong>
+            <p class="profile-meta">24 km this week · Canal loop</p>
           </div>
-          <button id="start" class="action">Start run</button>
         </div>
-      </section>
-      <p id="coach-error" role="alert"></p>
-      <form class="composer" id="composer">
-        <input
-          id="message"
-          maxlength="300"
-          aria-label="Message coach"
-          placeholder="Message Steady"
-        /><button>Send</button>
+
+        <hr class="sheet-rule" />
+
+        <div class="profile-section">
+          <p class="section-label">Coach</p>
+
+          <button
+            type="button"
+            class="profile-row"
+            id="profile-change-coach"
+            aria-haspopup="dialog"
+          >
+            <img
+              class="profile-coach-avatar"
+              id="profile-coach-avatar"
+              src="assets/coaches/david-face.png"
+              alt=""
+            />
+            <span class="profile-row-copy">
+              <strong id="profile-coach-name">David</strong>
+              <small id="profile-coach-role">Your running coach</small>
+            </span>
+            <span class="profile-row-action">Change ›</span>
+          </button>
+
+          <button
+            type="button"
+            class="profile-row"
+            id="profile-create-coach"
+            aria-haspopup="dialog"
+          >
+            <span class="profile-plus-circle" aria-hidden="true">+</span>
+            <span class="profile-row-copy">
+              <strong>Create your own coach</strong>
+              <small>Custom vinyl figure &amp; Gradium voice</small>
+            </span>
+            <span class="profile-row-chevron" aria-hidden="true">›</span>
+          </button>
+        </div>
+
+        <hr class="sheet-rule" />
+
+        <div class="profile-section">
+          <p class="section-label">Connections</p>
+
+          <div class="conn-row">
+            <span class="conn-label">Apple Watch</span>
+            <span class="conn-val conn-live tabular" id="profile-watch-status"
+              >Connected · 148 bpm</span
+            >
+          </div>
+
+          <div class="conn-row">
+            <span class="conn-label">Strava</span>
+            <span class="conn-val">30-day baseline</span>
+          </div>
+
+          <div class="conn-row">
+            <span class="conn-label">Live voice</span>
+            <span class="conn-val" id="profile-voice-status"
+              >Gradium · Garrett</span
+            >
+          </div>
+
+          <button type="button" class="conn-row conn-row-btn" id="profile-hr-demo">
+            <span class="conn-label">Heart rate demo</span>
+            <span class="profile-row-action">Simulate HR ›</span>
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- SCREEN 04: COACH & VOICE PICKER SHEET -->
+    <dialog
+      class="sheet"
+      id="sheet-picker"
+      aria-labelledby="picker-sheet-title"
+    >
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <header class="sheet-nav-header">
+        <button
+          type="button"
+          class="sheet-circle-btn"
+          id="back-to-profile"
+          aria-label="Back to profile"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M9.75 4.25L6 8L9.75 11.75"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <h2 id="picker-sheet-title">Choose coach</h2>
+        <button
+          type="button"
+          class="sheet-circle-btn"
+          id="close-picker"
+          aria-label="Close coach picker"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </header>
+
+      <div class="sheet-scroll">
+        <div class="roster" id="roster"></div>
+      </div>
+
+      <footer class="sheet-footer">
+        <button type="button" class="cta-dark" id="open-create">
+          + Create your own coach
+        </button>
+      </footer>
+    </dialog>
+
+    <!-- SCREEN 05: CREATE YOUR OWN COACH SHEET -->
+    <dialog
+      class="sheet sheet-create"
+      id="sheet-create"
+      aria-labelledby="create-sheet-title"
+    >
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <header class="sheet-nav-header">
+        <button
+          type="button"
+          class="sheet-circle-btn"
+          id="back-from-create"
+          aria-label="Back"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M9.75 4.25L6 8L9.75 11.75"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <h2 id="create-sheet-title">Create coach</h2>
+        <button
+          type="button"
+          class="sheet-circle-btn"
+          id="close-create"
+          aria-label="Close create coach"
+        >
+          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path
+              d="M4.5 4.5L11.5 11.5M11.5 4.5L4.5 11.5"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
+      </header>
+
+      <form id="create-form" class="create-form">
+        <div class="sheet-scroll create-scroll">
+          <div class="field">
+            <label class="field-label" for="custom-name">Name</label>
+            <input
+              id="custom-name"
+              name="name"
+              type="text"
+              required
+              maxlength="40"
+              placeholder="e.g. Klara"
+              autocomplete="off"
+            />
+          </div>
+
+          <div class="field">
+            <span class="field-label">Coaching vibe</span>
+            <div
+              class="vibe-pills"
+              id="vibe-pills"
+              role="radiogroup"
+              aria-label="Coaching vibe"
+            >
+              <button
+                type="button"
+                class="vibe-pill"
+                data-vibe="Warm & direct"
+                aria-checked="true"
+                role="radio"
+              >
+                Warm &amp; direct
+              </button>
+              <button
+                type="button"
+                class="vibe-pill"
+                data-vibe="High-energy grit"
+                aria-checked="false"
+                role="radio"
+              >
+                High-energy grit
+              </button>
+              <button
+                type="button"
+                class="vibe-pill"
+                data-vibe="Calm trail"
+                aria-checked="false"
+                role="radio"
+              >
+                Calm trail
+              </button>
+              <button
+                type="button"
+                class="vibe-pill"
+                data-vibe="Data & pace"
+                aria-checked="false"
+                role="radio"
+              >
+                Data &amp; pace
+              </button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="custom-appearance">Appearance</label>
+            <textarea
+              id="custom-appearance"
+              name="appearance"
+              rows="3"
+              maxlength="400"
+              placeholder="Blonde ponytail, cobalt windbreaker, cream split shorts, running sunglasses perched on her head, white racers."
+            ></textarea>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Voice</span>
+            <div
+              class="voice-style-list"
+              id="voice-style-list"
+              role="radiogroup"
+              aria-label="Voice"
+            ></div>
+          </div>
+
+          <p id="create-error" class="coach-error" role="alert"></p>
+        </div>
+
+        <footer class="sheet-footer">
+          <button type="submit" class="cta-primary cta-submit" id="create-submit">
+            <span class="cta-spinner" aria-hidden="true" hidden></span>
+            <span id="create-submit-label">Create &amp; start session</span>
+          </button>
+        </footer>
       </form>
-      <section id="map" class="screen" aria-label="Map" hidden>
-        <div class="map-head">
-          <h2>Canal loop</h2>
-          <small id="run-state">Planned route</small>
-        </div>
-        <img
-          class="map-img"
-          src="assets/canal-map.jpg"
-          alt="Illustrated canal loop highlighted in orange"
-        />
-        <div><strong class="big" id="pace">5:45</strong> /km</div>
-        <p class="run-meta">
-          <span id="distance">0.00 km</span> · <span id="elapsed">00:00</span>
-        </p>
-        <div class="run-actions">
-          <button class="action" id="map-start">Start run</button
-          ><button class="subaction" id="pause" hidden>Pause</button
-          ><button class="subaction" id="finish" hidden>Finish run</button>
-        </div>
-      </section>
-      <nav class="nav" aria-label="Views">
-        <button id="tab-chat" aria-current="page">Chat</button
-        ><button id="tab-map">Map</button>
-      </nav>
-      <span class="sr" id="status" role="status"></span>
-    </article>
-  </main>
-  <dialog class="sheet" id="sheet" aria-labelledby="sheet-title">
-    <header>
-      <h2 id="sheet-title">Choose your coach</h2>
-      <button id="close" aria-label="Close">×</button>
-    </header>
-    <div class="roster" id="roster"></div>
-  </dialog>
-  <script src="voice.js"></script>
-  <script src="coach.js"></script>
+    </dialog>
+
+    <script src="voice.js"></script>
+    <script src="coach.js"></script>
+  </body>
 </html>
