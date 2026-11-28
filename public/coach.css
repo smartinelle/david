@@ -1063,7 +1063,8 @@ button:disabled {
   border-radius: var(--radius-sheet);
   padding: 10px 20px 20px;
   width: min(94vw, 392px);
-  max-height: min(86svh, 760px);
+  height: min(86dvh, 760px);
+  max-height: calc(100dvh - 12px);
   background: var(--color-canvas);
   color: var(--color-ink);
   box-shadow: var(--shadow-sheet);
@@ -1146,7 +1147,7 @@ button:disabled {
 }
 
 .sheet-scroll {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -1507,6 +1508,7 @@ button:disabled {
 
 /* SCREEN 05: CREATE CUSTOM COACH FORM (ZERO UPPERCASE KICKERS, ZERO PROMO BANNER) */
 .create-form {
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   flex: 1;
