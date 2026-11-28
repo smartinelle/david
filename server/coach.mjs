@@ -2,6 +2,7 @@ import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
 import { rideChart, illustrateChart } from "./ride-chart.mjs";
 import { stateFor, chartCatalog, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
 import {chartColors, planTimeline, samePlan, updatedPlan, reviseChart} from "./chart-library.mjs";
+import { sceneCommand, sceneTitles } from "./workout-scenes.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
 
@@ -57,6 +58,10 @@ const schema = {
     workoutIntent: {
       type: "STRING", enum: ["none","offer_run","offer_ride","start_run","start_ride","confirm_start"],
       description: "Use start_run or start_ride only for an explicit instruction to start recording now. Use confirm_start for an affirmative answer to the immediately preceding start offer. For a planned workout ask when they want to start and invite them to say start; use offer_run or offer_ride. Future plans, questions about starting, refusals, and negated commands never start recording.",
+    },
+    sceneRequest: {
+      type: "STRING", enum: ["none","shuffle", ...Object.keys(sceneTitles)],
+      description: "Change the current workout background only if the athlete asks. Another/random image means shuffle. The scene catalog is in athlete data. Kebab/döner means kebab, yoga means yoga, Berghain/club queue means club. Choose for the next workout if none is open. For an unavailable scene, offer the available choices. Requests about graph data, color, routes or workout changes alone leave the scene alone.",
     },
     routeRequested: {
       type: "BOOLEAN",
@@ -219,6 +224,7 @@ export async function coachTurn(input, athlete) {
   const w = state.workout;
   const context = {
     live: liveReadings(input.live, w),
+    scenes: sceneTitles,
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
     lastStartOffer: sessionTurns.at(-1)?.answer.offeredSport || null,
     plan: state.plan,
@@ -226,6 +232,7 @@ export async function coachTurn(input, athlete) {
     recent: state.recent,
     weeklyKm: state.weekly,
     workout: w && {
+      scene: w.scene?.title,
       sport: w.sport,
       status: w.status,
       elapsedSeconds: Math.round(
@@ -253,14 +260,18 @@ export async function coachTurn(input, athlete) {
     : "gemini-3.1-flash-lite";
   const instructions =
     coach.personaPrompt +
-    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. Do not claim that an image was displayed in your spoken reply. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. Do not claim that an image was displayed in your spoken reply. Request a visual when it helps, and set its time window from the question. Athlete data: " +
     JSON.stringify(context);
-  const readout = quickReadout(text, context.live);
+  const openWorkout = w && w.status !== "finished";
+  const requestedScene = sceneCommand(text);
+  const readout = requestedScene === "shuffle" ? (openWorkout ? "Here’s a different scene." : "I’ll surprise you when you start.")
+    : requestedScene ? (openWorkout ? "Here’s " : "Your next workout gets ") + sceneTitles[requestedScene]
+    : quickReadout(text, context.live);
   if (readout) {
     return saveTurn(athlete, id, text.trim(), {
       turnId:id, reply:readout, transcript:"", planMinutes:0, planSteps:[], reaction:"none", chart:null,
       coachId:coach.id, coachName:coach.name, voiceId:resolvedVoice.voiceId, voiceStyle:resolvedVoice.styleId,
-    }, w?.id || null);
+    }, openWorkout ? w.id : null, null, requestedScene);
   }
   if (!process.env.GEMINI_API_KEY) {
     throw new CoachError(503, "Coach service is not configured.");
@@ -401,7 +412,8 @@ export async function coachTurn(input, athlete) {
     id,
     hasText ? text.trim() : answer.transcript,
     answer,
-    w?.id || null,
+    openWorkout ? w.id : null,
     startSport,
+    (turn.sceneRequest === "shuffle" || Object.hasOwn(sceneTitles, turn.sceneRequest)) ? turn.sceneRequest : null,
   );
 }

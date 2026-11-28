@@ -47,13 +47,18 @@ function createTrackMap(frame, tiles, path, dot) {
     }
     for (const tile of [...tiles.children]) if (!visible.has(tile.dataset.tile)) tile.remove();
     const line = vertices => vertices.map(([px, py], i) => (i ? "L" : "M") + (px * scale - left).toFixed(1) + " " + (py * scale - top).toFixed(1)).join(" ");
-    path.setAttribute("d", line(points.map(project)));
+    const track = line(points.map(project));
+    path.setAttribute("d", track);
+    frame.querySelector("#track-casing").setAttribute("d", track);
     plannedPath.setAttribute("d", line(planned));
     dot.style.display = position ? "" : "none";
+    const pin = frame.querySelector("#scene-pin");
+    pin.setAttribute("display", position && frame.dataset.scene ? "inline" : "none");
     if (position) {
       const [px, py] = project(position);
       dot.setAttribute("cx", px * scale - left);
       dot.setAttribute("cy", py * scale - top);
+      pin.setAttribute("transform", "translate(" + (px * scale - left) + " " + (py * scale - top) + ")");
     }
   };
 }

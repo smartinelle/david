@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=13" />
+    <link rel="stylesheet" href="coach.css?v=14" />
   </head>
   <body>
     <main class="app-frame">
@@ -169,6 +169,13 @@
               <p class="session-pace"><strong id="session-pace"></strong> <small id="session-unit"></small></p>
               <span id="session-distance"></span> · <span id="session-elapsed"></span>
             </div>
+            <figure id="workout-scene" hidden>
+              <img id="scene-image" alt="" />
+              <figcaption><strong id="scene-title"></strong><span id="scene-phase"></span></figcaption>
+              <button type="button" id="scene-open" aria-label="Change workout visual" aria-haspopup="dialog">
+                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              </button>
+            </figure>
             <div id="critical-graph"></div>
             <div id="summary" class="end-summary" hidden></div>
             <div id="messages" class="messages" aria-live="polite">
@@ -241,7 +248,7 @@
             <div class="route-preview">
               <div class="map-img" id="track-map" hidden>
                 <div id="street-tiles" aria-hidden="true"></div>
-                <svg aria-label="Workout route" role="img"><path id="planned-path" fill="none" stroke="#8b7762" stroke-width="3" stroke-dasharray="5 4"/><path id="track-path" stroke="#ed561b" fill="none" stroke-width="4"/><circle id="gps-dot" r="5" stroke="white" stroke-width="2" fill="#1768d7"/></svg>
+                <svg aria-label="Workout route" role="img"><path id="planned-path" fill="none" stroke="#8b7762" stroke-width="3" stroke-dasharray="5 4"/><path id="track-casing" fill="none" stroke="white" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><path id="track-path" stroke="#ed561b" fill="none" stroke-width="4"/><circle id="gps-dot" r="5" stroke="white" stroke-width="2" fill="#1768d7"/><g id="scene-pin" aria-hidden="true" display="none"><path d="M-4 -8 L0 -2 L4 -8" fill="white"/><circle cy="-17" r="11" fill="white" stroke="currentColor" stroke-width="1.5"/><text id="scene-pin-mark" y="-13" text-anchor="middle" font-size="12"></text></g></svg>
                 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
               </div>
               <p id="gps-status" role="status">Locating you…</p>
@@ -289,6 +296,16 @@
     </main>
 
 
+
+    <dialog class="sheet" id="scene-library" aria-labelledby="library-title">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <header class="sheet-header"><h2 id="library-title">Workout visuals</h2>
+        <form method="dialog"><button class="sheet-circle-btn" aria-label="Close visual library">✕</button></form>
+      </header>
+      <p id="library-context"></p>
+      <div class="sheet-scroll"><div id="scene-options"></div></div>
+      <footer class="sheet-footer"><button type="button" class="subaction" id="scene-shuffle">Surprise me</button></footer>
+    </dialog>
 
     <!-- SCREEN 03: PROFILE & SETTINGS SHEET -->
     <dialog
@@ -363,6 +380,11 @@
             <span class="profile-row-chevron" aria-hidden="true">›</span>
           </button>
         </div>
+
+        <button type="button" class="profile-row" id="profile-scenes" aria-haspopup="dialog">
+          <span class="profile-row-copy"><strong>Workout visuals</strong><small id="profile-scene-name">Surprise me</small></span>
+          <span class="profile-row-action">Browse ›</span>
+        </button>
 
         <label class="conn-row">
           <span class="conn-label">Spoken replies and workout cues</span>
@@ -578,8 +600,8 @@
     </dialog>
 
     <script src="voice.js?v=12"></script>
-    <script src="workout.js?v=13"></script>
-    <script src="track-map.js?v=6"></script>
-    <script src="coach.js?v=13"></script>
+    <script src="workout.js?v=14"></script>
+    <script src="track-map.js?v=7"></script>
+    <script src="coach.js?v=14"></script>
   </body>
 </html>

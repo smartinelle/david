@@ -1,4 +1,5 @@
 import pg from "pg";
+import { chooseScene, sceneCatalog, sceneTitles, workoutScene } from "./workout-scenes.mjs";
 import {planTimeline} from "./chart-library.mjs";
 import { createHash } from "node:crypto";
 
@@ -24,6 +25,8 @@ CREATE TABLE IF NOT EXISTS david_workouts (
   status text NOT NULL DEFAULT 'active', elapsed_ms bigint NOT NULL DEFAULT 0,
   distance_m int,plan jsonb, PRIMARY KEY(athlete,id)
 );
+ALTER TABLE david_workouts ADD COLUMN IF NOT EXISTS scene text;
+CREATE TABLE IF NOT EXISTS david_next_scene (athlete text PRIMARY KEY, scene text NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS david_active ON david_workouts(athlete) WHERE status <> 'finished';
 CREATE TABLE IF NOT EXISTS david_samples (
   athlete text NOT NULL, workout uuid NOT NULL, id uuid NOT NULL, at timestamptz NOT NULL,
@@ -89,7 +92,7 @@ async function planFor(c, athlete) {
 }
 export async function stateFor(athlete, { forCoach = false } = {}) {
   await init();
-  const [turns, workouts, plan, days] = await Promise.all([
+  const [turns, workouts, plan, days, preference] = await Promise.all([
     pool.query(
       forCoach
         ? "SELECT at,message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
@@ -105,6 +108,7 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
       "SELECT (started AT TIME ZONE 'UTC')::date::text AS day,sum(distance_m) AS meters FROM david_workouts WHERE athlete=$1 AND status='finished' AND started >= (current_date - 6) GROUP BY 1",
       [athlete],
     ),
+    pool.query("SELECT scene FROM david_next_scene WHERE athlete=$1", [athlete]),
   ]);
   const w = workouts.rows[0];
   const points = w
@@ -130,6 +134,8 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
   });
   return {
     owner: athlete,
+    nextScene: preference.rows[0]?.scene || null,
+    ...(!forCoach && {sceneCatalog: sceneCatalog.map(({id, title, caption}) => ({id, title, caption}))}),
     weekly,
     ...(!forCoach && {planChart:planTimeline(plan)}),
     plan,
@@ -195,6 +201,7 @@ function summarize(w, points) {
     changed: w.changed.getTime(),
     elapsedMs: Number(w.elapsed_ms),
     plan: w.plan,
+    scene: workoutScene(w),
     distanceM: Math.round(distance),
     avgHr: hrCount ? Math.round(hrTotal / hrCount) : null,
     peakHr,
@@ -242,18 +249,41 @@ async function updateRecordedDistance(c, w) {
     [w.athlete, w.id, summarize(w, rows).distanceM],
   );
 }
+async function setWorkoutScene(c, athlete, workoutId, request) {
+  const { rows } = await c.query("SELECT id,scene FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
+  const current = rows[0];
+  if ((current?.id ?? null) !== workoutId) throw problem(409, "Your workout changed. Open the library again.");
+  if (current) {
+    current.scene = request === "shuffle" ? chooseScene(workoutScene(current).id) : request;
+    await c.query("UPDATE david_workouts SET scene=$3 WHERE athlete=$1 AND id=$2", [athlete, current.id, current.scene]);
+    return { workoutScene: workoutScene(current) };
+  }
+  if (request === "shuffle") {
+    await c.query("DELETE FROM david_next_scene WHERE athlete=$1", [athlete]);
+    return { nextScene: null };
+  }
+  await c.query("INSERT INTO david_next_scene(athlete,scene) VALUES($1,$2) ON CONFLICT(athlete) DO UPDATE SET scene=excluded.scene", [athlete, request]);
+  return { nextScene: request };
+}
+
 async function insertWorkout(c, athlete, id, sport, plan) {
+  const preference = await c.query("DELETE FROM david_next_scene WHERE athlete=$1 RETURNING scene", [athlete]);
   const { rows } = await c.query(
-    "INSERT INTO david_workouts(athlete,id,sport,plan) VALUES($1,$2,$3,$4) RETURNING id,sport,changed,status",
-    [athlete, id, sport, plan],
+    "INSERT INTO david_workouts(athlete,id,sport,plan,scene) VALUES($1,$2,$3,$4,$5) RETURNING id,sport,changed,status,scene",
+    [athlete, id, sport, plan, preference.rows[0]?.scene || chooseScene()],
   );
   return rows[0];
 }
 export async function changeWorkout(athlete, input) {
   await init();
-  const id = uuid(input.id);
+  const id = input.action === "scene" && input.id == null ? null : uuid(input.id);
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
+    if (input.action === "scene") {
+      if (input.scene !== "shuffle" && !Object.hasOwn(sceneTitles, input.scene)) throw problem(400, "Choose a scene from the library.");
+      await setWorkoutScene(c, athlete, id, input.scene);
+      return;
+    }
     if (input.action === "start") {
       if (!["run", "ride"].includes(input.sport))
         throw problem(400, "Choose a run or ride.");
@@ -330,12 +360,14 @@ export async function cachedTurn(athlete, id) {
     )
   ).rows[0]?.answer;
 }
-export async function saveTurn(athlete, id, message, answer, workout, startSport = null) {
+export async function saveTurn(athlete, id, message, answer, workout, startSport = null, sceneRequest = null) {
   const insert = (c, linkedWorkout) => c.query(
     "INSERT INTO david_turns(athlete,id,message,answer,workout_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
     [athlete, id, message, answer, linkedWorkout],
   );
-  if (!["run", "ride"].includes(startSport)) {
+  const starting = ["run", "ride"].includes(startSport);
+  const changingScene = sceneRequest === "shuffle" || Object.hasOwn(sceneTitles, sceneRequest);
+  if (!starting && !changingScene) {
     const inserted = await insert(pool, workout);
     return inserted.rowCount ? answer : cachedTurn(athlete, id);
   }
@@ -343,9 +375,15 @@ export async function saveTurn(athlete, id, message, answer, workout, startSport
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
     const prior = await c.query("SELECT answer FROM david_turns WHERE athlete=$1 AND id=$2", [athlete, id]);
     if (prior.rowCount) return prior.rows[0].answer;
-    const open = await c.query("SELECT id,sport,changed,status FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
-    const plan = answer.planMinutes ? planFromAnswer(answer) : await planFor(c, athlete);
-    const row = open.rows[0] || await insertWorkout(c, athlete, id, startSport, plan);
+    if (!starting) {
+      Object.assign(answer, await setWorkoutScene(c, athlete, workout, sceneRequest));
+      await insert(c, workout);
+      return answer;
+    }
+    const open = await c.query("SELECT id,sport,changed,status,scene FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
+    const row = open.rows[0] || await insertWorkout(c, athlete, id, startSport,
+      answer.planMinutes ? planFromAnswer(answer) : await planFor(c, athlete));
+    if (changingScene) Object.assign(answer, await setWorkoutScene(c, athlete, row.id, sceneRequest));
     if (row.status === "active") answer.startedWorkout = { id:row.id, sport:row.sport, changed:row.changed.getTime() };
     await insert(c, row.id);
     return answer;

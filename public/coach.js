@@ -421,6 +421,9 @@
     $("map").hidden = !isMap;
     $("history-panel").hidden = tab !== "history";
     const composer = $("composer");
+    const scene = $("workout-scene");
+    if (isMap) document.querySelector(".map-metrics").append(scene);
+    else $("critical-graph").before(scene);
     if (isMap) $("map-coach").append(composer);
     else $("coach-error").after(composer);
     composer.hidden = tab === "history";
@@ -1066,11 +1069,17 @@
       route.onclick = () => $("open-map").click();
       wrap.append(route);
     }
+    if (!restoring && Object.hasOwn(turn, "nextScene")) records.refresh().catch(() => {});
+    if (!restoring && turn.workoutScene && workout?.id === turn.workoutScene.workoutId) {
+      workout.scene = turn.workoutScene;
+      renderWorkoutScene(workout);
+      records.refresh().catch(() => {});
+    }
     if (turn.chart || turn.planMinutes) {
       sessionHasPlanUpdate = true;
       pinChart(turn.chart);
       if (!restoring && records.data && turn.planMinutes) {
-        records.data.plan = {minutes:turn.planMinutes, steps:turn.planSteps};
+        records.data.plan = {minutes:turn.planMinutes, steps:turn.planSteps, groups:turn.planGroups};
         records.data.planChart = turn.chart?.metric === "session_plan" ? turn.chart : null;
         minutes = turn.planMinutes;
         updatePlanCopy();
@@ -1603,11 +1612,91 @@
       String(s % 60).padStart(2, "0")
     );
   }
+  const library = $("scene-library");
+  let libraryWorkoutId = null;
+  async function openSceneLibrary() {
+    showError("");
+    try {
+      if (!records.data?.sceneCatalog) await records.refresh();
+      const { sceneCatalog, nextScene } = records.data;
+      libraryWorkoutId = workout?.id || null;
+      const selected = workout?.scene?.id || nextScene;
+      $("library-context").textContent = workout ? "Choose a visual for this workout." : "Choose a visual for your next workout.";
+      const cards = sceneCatalog.map(scene => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.scene = scene.id;
+        button.setAttribute("aria-pressed", String(scene.id === selected));
+        const image = new Image();
+        image.src = "assets/workout-scenes/" + scene.id + ".webp";
+        image.alt = "";
+        const title = document.createElement("strong");
+        title.textContent = scene.title;
+        const caption = document.createElement("span");
+        caption.textContent = scene.caption;
+        button.append(image, title, caption);
+        return button;
+      });
+      $("scene-options").replaceChildren(...cards);
+      $("scene-shuffle").setAttribute("aria-pressed", String(!selected));
+      library.showModal();
+    } catch (error) { showError(error.message || "Couldn’t open the visual library."); }
+  }
+  async function chooseLibraryScene(id) {
+    if (library.dataset.busy) return;
+    library.dataset.busy = "true";
+    try {
+      await records.selectScene(id, libraryWorkoutId);
+      library.close();
+    } catch (error) { $("library-context").textContent = error.message; }
+    finally { delete library.dataset.busy; }
+  }
+  $("scene-open").onclick = $("profile-scenes").onclick = openSceneLibrary;
+  $("scene-options").onclick = event => {
+    const card = event.target.closest("button[data-scene]");
+    if (card) chooseLibraryScene(card.dataset.scene);
+  };
+  $("scene-shuffle").onclick = () => chooseLibraryScene("shuffle");
+
+  function renderWorkoutScene(w) {
+    const figure = $("workout-scene");
+    const scene = w?.scene;
+    figure.hidden = !scene;
+    if (!scene) return;
+    if (figure.dataset.scene !== scene.id) {
+      figure.dataset.scene = scene.id;
+      $("scene-image").src = "assets/workout-scenes/" + encodeURIComponent(scene.id) + ".webp";
+      $("scene-title").textContent = scene.title;
+    }
+    const groups = (records.data?.plan || w.plan)?.groups || [];
+    let remaining = elapsed(w);
+    let label = "";
+    for (const {repeat, phases} of groups) {
+      const duration = phases.reduce((sum, phase) => sum + phase.seconds, 0);
+      if (remaining >= repeat * duration) { remaining -= repeat * duration; continue; }
+      remaining %= duration;
+      for (const phase of phases) {
+        if (remaining < phase.seconds) {
+          label = {easy:"Easy", steady:"Steady", hard:"Hard"}[phase.effort] + " · " + clock(phase.seconds - remaining);
+          break;
+        }
+        remaining -= phase.seconds;
+      }
+      break;
+    }
+    $("scene-phase").textContent = label;
+  }
+
   function renderRecorded(data, sensor) {
     if (!data) return;
     window.davidGradiumReady = data.gradium;
     const w = data.workout;
     workout = w && w.status !== "finished" ? w : null;
+    renderWorkoutScene(workout);
+    const scene = workout?.scene;
+    $("track-map").dataset.scene = scene?.id || "";
+    $("scene-pin-mark").textContent = { kebab:"🌯", yoga:"🐕", club:"🪩", rail:"🚇", rhythm:"🥁", tide:"🌊" }[scene?.id] || "";
+    $("profile-scene-name").textContent = scene?.title || data.sceneCatalog?.find(item => item.id === data.nextScene)?.title || "Surprise me";
     const hr = sensor.native ? sensor.latestHr : workout?.status === "active" && w.latestHr;
     liveHr = hr && Date.now() - hr.at < 15000 ? hr.value : null;
     const connected = sensor.monitorConnected;
@@ -1779,7 +1868,10 @@
       sport: $("sport").value,
     });
   setInterval(() => {
-    if (workout) $("session-elapsed").textContent = $("elapsed").textContent = clock(elapsed(workout));
+    if (workout) {
+      $("session-elapsed").textContent = $("elapsed").textContent = clock(elapsed(workout));
+      renderWorkoutScene(workout);
+    }
   }, 1000);
   // =========================================================================
   // INIT
