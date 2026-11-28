@@ -7,10 +7,10 @@
 
   // Clean natural subtitles (zero 3-adjective AI-slop strings)
   const CLEAN_COACH_ROLES = {
-    david: "Your running coach",
-    nia: "Endurance coach",
-    luca: "Trail & cadence",
-    mei: "Splits & pace",
+    david: "Warm, practical guidance",
+    nia: "Upbeat cadence & endurance",
+    luca: "Calm breathing & easy miles",
+    mei: "Precise splits & recovery",
   };
 
   function coachSubtitle(coach) {
@@ -621,11 +621,13 @@
 
   function clearPreviewPlayingState() {
     activePreviewKey = null;
+    $("picker-preview-status").textContent = "";
+    for (const video of $("roster").querySelectorAll("video")) { video.pause(); video.hidden = true; }
     document
       .querySelectorAll(".voice-preview-btn.is-playing")
       .forEach((btn) => {
         btn.classList.remove("is-playing");
-        setPreviewButtonIdle(btn, "Preview");
+        setPreviewButtonIdle(btn, "Hear voice");
       });
     document
       .querySelectorAll(".style-preview-btn.is-playing")
@@ -640,6 +642,7 @@
   }
 
   async function toggleVoicePreview({
+    video,
     key,
     button,
     playingLabel,
@@ -647,17 +650,26 @@
     payload,
   }) {
     player.unlock();
-    if (activePreviewKey === key && player.isSpeaking()) {
+    if (activePreviewKey === key) {
       player.stop();
       clearPreviewPlayingState();
       return;
     }
+    player.stop();
     clearPreviewPlayingState();
     activePreviewKey = key;
     button.classList.add("is-playing");
+    if (video && !prefersReducedMotion()) {
+      video.hidden = false;
+      video.currentTime = 0;
+      video.play().catch(() => { video.hidden = true; });
+    }
     setPreviewButtonPlaying(button, playingLabel);
     showError("");
-    await player.speak(payload);
+    const result = await player.speak(payload);
+    if (result?.source === "unavailable" && pickerSheet.open) {
+      $("picker-preview-status").textContent = "Voice preview unavailable. Tap to retry.";
+    }
     if (activePreviewKey === key) {
       button.classList.remove("is-playing");
       setPreviewButtonIdle(button, idleLabel);
@@ -687,12 +699,23 @@
       portraitWrap.className = "coach-card-portrait";
       const img = document.createElement("img");
       img.src = safeMediaUrl(
-        c.face || c.figure,
-        "assets/coaches/david-face.png",
+        c.figure || c.face,
+        "assets/coaches/david-figure.png",
       );
       img.alt = `${c.name} vinyl figure`;
       img.loading = "lazy";
       portraitWrap.append(img);
+      let video;
+      if (c.reactions?.welcome) {
+        video = document.createElement("video");
+        video.src = safeMediaUrl(alphaClip(c.reactions.welcome), "");
+        video.preload = "none";
+        video.playsInline = true;
+        video.muted = true;
+        video.hidden = true;
+        video.onended = video.onerror = () => { video.hidden = true; };
+        portraitWrap.append(video);
+      }
 
       const body = document.createElement("div");
       body.className = "coach-card-body";
@@ -713,7 +736,7 @@
       const previewBtn = document.createElement("button");
       previewBtn.type = "button";
       previewBtn.className = "voice-preview-btn";
-      setPreviewButtonIdle(previewBtn, "Preview");
+      setPreviewButtonIdle(previewBtn, "Hear voice");
       previewBtn.setAttribute(
         "aria-label",
         `Preview ${c.name}'s Gradium voice`,
@@ -722,10 +745,12 @@
         e.stopPropagation();
         toggleVoicePreview({
           key: `coach:${c.id}`,
+          video,
           button: previewBtn,
           playingLabel: "Playing",
-          idleLabel: "Preview",
+          idleLabel: "Hear voice",
           payload: {
+            previewAsset: Object.hasOwn(CLEAN_COACH_ROLES, c.id) ? "assets/coaches/" + c.id + "-preview.mp3" : undefined,
             coach: c.id,
             voiceId: c.voiceId,
             style: c.voiceStyle,
@@ -1334,6 +1359,7 @@
     openProfile();
   };
 
+  pickerSheet.addEventListener("cancel", () => { player.stop(); clearPreviewPlayingState(); });
   $("close-picker").onclick = () => {
     player.stop();
     clearPreviewPlayingState();

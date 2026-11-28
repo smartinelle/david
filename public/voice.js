@@ -68,7 +68,7 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
     setSpeaking(false);
   }
 
-  async function speak({ text, voiceId, style, coach, signal } = {}) {
+  async function speak({ text, voiceId, style, coach, signal, previewAsset } = {}) {
     const cleanText = String(text || "").trim();
     if (!cleanText) return { source: "none" };
 
@@ -85,7 +85,9 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
 
     try {
       const audioCtx = ensureContext();
-      const response = await fetch("/api/tts", {
+      const response = previewAsset
+        ? await fetch(previewAsset, { signal: controller.signal })
+        : await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

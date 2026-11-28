@@ -1360,16 +1360,19 @@ button:disabled {
 }
 
 .coach-card-portrait {
-  height: 150px;
+  position: relative;
+  height: clamp(100px, 15dvh, 142px);
   background: var(--color-stage);
   overflow: hidden;
 }
 
+.coach-card-portrait video { position: absolute; inset: 0; }
+.coach-card-portrait video,
 .coach-card-portrait img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 4%;
+  object-fit: contain;
+  object-position: center;
   display: block;
   transition: transform 240ms ease;
 }
