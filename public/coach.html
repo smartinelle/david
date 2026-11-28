@@ -341,7 +341,12 @@
             <div class="map-head">
               <h2>Your workout</h2><small id="run-state">Ready</small>
             </div>
-            <svg class="map-img" id="track-map" viewBox="0 0 320 125" aria-label="Recorded GPS track" hidden><path id="track-path" stroke="#ff5a1f" fill="none" stroke-width="3"/></svg>
+            <p id="gps-status" role="status" hidden></p>
+            <div class="map-img" id="track-map" hidden>
+              <div id="street-tiles" aria-hidden="true"></div>
+              <svg aria-label="Recorded GPS track" role="img"><path id="track-path" stroke="#ff5a1f" fill="none" stroke-width="3"/><circle id="gps-dot" r="5" stroke="white" stroke-width="2" fill="#1768d7"/></svg>
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+            </div>
             <button class="subaction" id="open-map" hidden>Open map</button>
             <button id="detect-activity" class="subaction" hidden>Detect activity</button>
             <label>Activity <select id="sport"><option value="run">Run</option><option value="ride">Ride</option></select></label>
@@ -351,7 +356,7 @@
                 <span class="pace-unit" id="pace-unit">/km</span>
               </div>
               <p class="run-meta tabular">
-                <span id="distance">0.00 km</span> ·
+                <span id="run-speed" hidden></span><span id="distance">0.00 km</span> ·
                 <span id="elapsed">00:00</span> ·
                 <span id="map-plan-minutes">30 min</span>
               </p>
@@ -680,6 +685,7 @@
 
     <script src="voice.js"></script>
     <script src="workout.js"></script>
+    <script src="track-map.js"></script>
     <script src="coach.js"></script>
   </body>
 </html>

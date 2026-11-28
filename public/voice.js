@@ -184,6 +184,10 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
 
   return {
     unlock,
+    suspend() {
+      stop();
+      return ctx?.state === "running" ? ctx.suspend().catch(() => {}) : Promise.resolve();
+    },
     speak,
     stop,
     isSpeaking: () => speaking,
@@ -320,6 +324,25 @@ async function streamingVoice(
     } catch {
       fail();
     }
+  };
+}
+
+// Build 3 owns the microphone and Gradium socket across screen lock.
+function nativeVoiceSession(bridge, { onState, onError, coach, sport, onSavedTurn }) {
+  window.addEventListener("david-voice", ({ detail }) => {
+    if (detail.type === "state") onState(detail.state);
+    if (detail.type === "error") onError(detail.message);
+    if (detail.type === "turn") {
+      onSavedTurn(detail.message, detail.answer, detail.id);
+      bridge.postMessage({ action: "ack", id: detail.id });
+    }
+  });
+  const sync = () => bridge.postMessage({ action: "sync" });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+  window.addEventListener("pageshow", sync);
+  return {
+    start: () => { onState("connecting"); bridge.postMessage({ action: "start", coach: coach(), sport: sport() }); },
+    stop: () => bridge.postMessage({ action: "stop" }),
   };
 }
 

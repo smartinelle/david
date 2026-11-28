@@ -36,7 +36,7 @@ const audioTypes = new Set([
 
 const schema = {
   type: "OBJECT",
-  required: ["reply", "transcript", "planMinutes", "reaction", "visual"],
+  required: ["reply", "transcript", "planMinutes", "reaction", "visual", "workoutIntent"],
   properties: {
     reply: {
       type: "STRING",
@@ -52,6 +52,10 @@ const schema = {
       type: "INTEGER",
       description:
         "Updated total plan duration (1–180) only when the runner agrees to change workout duration, otherwise 0.",
+    },
+    workoutIntent: {
+      type: "STRING", enum: ["none","offer_run","offer_ride","start_run","start_ride","confirm_start"],
+      description: "Use start_run or start_ride only for an explicit instruction to start recording now. Use confirm_start for an affirmative answer to the immediately preceding start offer. For a planned workout ask when they want to start and invite them to say start; use offer_run or offer_ride. Future plans, questions about starting, refusals, and negated commands never start recording.",
     },
     routeRequested: {
       type: "BOOLEAN",
@@ -168,6 +172,8 @@ export async function coachTurn(input, athlete) {
 
   const w = state.workout;
   const context = {
+    selectedSport: input.selectedSport === "ride" ? "ride" : "run",
+    lastStartOffer: state.turns.at(-1)?.answer.offeredSport || null,
     plan: state.plan,
     recent: state.recent,
     weeklyKm: state.weekly,
@@ -204,7 +210,7 @@ export async function coachTurn(input, athlete) {
     : "gemini-3.1-flash-lite";
   const instructions =
     coach.personaPrompt +
-    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. For voice faithfully transcribe the words. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Request a visual when it helps, and set its time window from the question. Athlete data: " +
     JSON.stringify(context);
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -293,6 +299,7 @@ export async function coachTurn(input, athlete) {
       : null;
 
   const answer = {
+    turnId: id,
     reply: turn.reply.trim().slice(0, 3000),
     transcript: turn.transcript.trim().slice(0, 1500),
     planMinutes:
@@ -316,11 +323,23 @@ export async function coachTurn(input, athlete) {
     routeRequested: turn.routeRequested === true,
     chart,
   };
+  const utterance = (hasText ? text : turn.transcript).trim();
+  const canStart = !w || w.status === "finished";
+  const offer = state.turns.at(-1)?.answer.offeredSport;
+  const intent = turn.workoutIntent;
+  let startSport = null;
+  if (canStart) {
+    if (/^start[.!]?$/i.test(utterance)) startSport = offer || (intent === "start_ride" ? "ride" : intent === "start_run" ? "run" : context.selectedSport);
+    else if (intent === "confirm_start") startSport = offer;
+    else if (intent === "start_run" || intent === "start_ride") startSport = intent.slice(6);
+    if (!startSport && (intent === "offer_run" || intent === "offer_ride")) answer.offeredSport = intent.slice(6);
+  }
   return saveTurn(
     athlete,
     id,
     hasText ? text.trim() : answer.transcript,
     answer,
     w?.id || null,
+    startSport,
   );
 }

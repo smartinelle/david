@@ -259,7 +259,12 @@
     },
   });
 
-  const voice = voiceSession({
+  const nativeVoice = window.webkit?.messageHandlers?.liveVoice;
+  const displayedTurns = new Set();
+  const voiceOptions = {
+    coach: () => currentCoach().id,
+    sport: () => $("sport").value,
+    onSavedTurn: showSavedTurn,
     player,
     onTurn: sendTurn,
     onError: showError,
@@ -279,11 +284,26 @@
           connecting: "Connecting microphone",
           listen: "Listening",
           reply: "Preparing reply",
+          speaking: "Speaking",
         }[voiceState] || "";
       syncVoiceStatusUI();
       syncControls();
     },
-  });
+  };
+  const voice = nativeVoice ? nativeVoiceSession(nativeVoice, voiceOptions) : voiceSession(voiceOptions);
+
+  function showSavedTurn(message, turn, id = turn.turnId) {
+    if (id && displayedTurns.has(id)) return;
+    if (id) displayedTurns.add(id);
+    appendUserBubble(message);
+    appendCoachTurn(turn);
+    if (turn.startedWorkout) openStartedWorkout();
+    if (turn.planMinutes && !workout) {
+      minutes = turn.planMinutes;
+      updatePlanCopy();
+    }
+    if (turn.reactionClip && turn.coachId === currentCoach().id) playReactionClip(turn.reactionClip, turn.reaction);
+  }
 
   function syncVoiceStatusUI() {
     const statusWrap = $("voice-status");
@@ -295,7 +315,7 @@
     if (voiceState === "connecting") {
       statusWrap.classList.add("is-live");
       statusText.textContent = "Connecting…";
-    } else if (isSpeaking) {
+    } else if (isSpeaking || voiceState === "speaking") {
       statusWrap.classList.add("is-live");
       statusText.textContent = "Speaking";
     } else if (voiceState === "listen") {
@@ -436,6 +456,7 @@
       $("tab-chat").setAttribute("aria-current", "page");
       $("tab-map").removeAttribute("aria-current");
     } else {
+      records.render();
       $("tab-map").setAttribute("aria-current", "page");
       $("tab-chat").removeAttribute("aria-current");
     }
@@ -1047,6 +1068,11 @@
     scrollChatToBottom();
   }
 
+  function openStartedWorkout() {
+    showTab("map");
+    records.refresh().catch(err => showError(err.message));
+  }
+
   function showThinkingIndicator() {
     const el = document.createElement("div");
     el.className = "thinking-turn";
@@ -1103,6 +1129,7 @@
           ...input,
           coach: coach.id,
           deferIllustration: true,
+          selectedSport: $("sport").value,
           turnId: crypto.randomUUID(),
         }),
         signal,
@@ -1120,7 +1147,9 @@
         appendUserBubble(message);
       }
 
+      if (turn.turnId) displayedTurns.add(turn.turnId);
       appendCoachTurn(turn);
+      if (turn.startedWorkout) openStartedWorkout();
 
       history = [
         ...history,
@@ -1356,13 +1385,12 @@
   $("message").oninput = syncControls;
   mic.onclick = () => {
     showError("");
-    player.unlock();
     if (voiceState !== "off") {
       voice.stop();
     } else if (!sending) {
       muted = false;
-      player.stop();
-      voice.start();
+      if (nativeVoice) player.suspend().then(() => { if (voiceState === "off") voice.start(); });
+      else { player.stop(); voice.start(); }
     }
   };
 
@@ -1444,7 +1472,7 @@
         ? sensor.latestHr
         : w?.latestHr;
     liveHr =
-      workout?.status === "active" && hr && Date.now() - hr.at < 15000
+      hr && (hr === sensor.latestHr || workout?.status === "active") && Date.now() - hr.at < 15000
         ? hr.value
         : null;
     $("bpm").textContent = liveHr ?? "—";
@@ -1476,17 +1504,24 @@
     $("distance").textContent = w?.track.length
       ? (w.distanceM / 1000).toFixed(2) + " km"
       : "— km";
-    const v = w?.speed.at(-1);
-    const fresh =
-      v && w.status === "active" && Date.now() - v[0] < 15000 && v[1] > 0.3;
-    $("pace").textContent = fresh
-      ? w.sport === "ride"
-        ? (v[1] * 3.6).toFixed(1)
-        : clock(Math.round(1000 / v[1]))
-      : "—";
-    $("pace-unit").textContent =
-      (w?.sport || $("sport").value) === "ride" ? "km/h" : "/km";
-    drawTrack(w?.track || []);
+    const fix = sensor.lastFix;
+    const recordedSpeed = w?.speed.at(-1);
+    const speed = fix?.speed != null && fix.at >= (recordedSpeed?.[0] || 0) ? [fix.at, fix.speed] : recordedSpeed;
+    const fresh = speed && w?.status === "active" && Date.now() - speed[0] < 15000;
+    const ride = (w?.sport || $("sport").value) === "ride";
+    const kmh = fresh ? (speed[1] * 3.6).toFixed(1) : null;
+    $("pace").textContent = ride ? kmh ?? "—" : fresh && speed[1] > 0.3 ? clock(Math.round(1000 / speed[1])) : "—";
+    $("pace-unit").textContent = ride ? "km/h" : "/km";
+    $("run-speed").hidden = ride || !fresh;
+    $("run-speed").textContent = fresh ? kmh + " km/h · " : "";
+    const points = [...(w?.track || [])];
+    if (fix && (points.at(-1)?.[0] !== fix.lat || points.at(-1)?.[1] !== fix.lon)) points.push([fix.lat, fix.lon]);
+    const gpsMessage = workout?.status === "active"
+      ? sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see your map and speed." : !fresh ? "Waiting for a current speed reading…" : "")
+      : "";
+    $("gps-status").textContent = gpsMessage;
+    $("gps-status").hidden = !gpsMessage;
+    if (!$("map").hidden) drawTrack(points);
     if (
       workout?.status === "active" &&
       !muted &&
@@ -1537,6 +1572,8 @@
     if (!restored) {
       restored = true;
       for (const t of data.turns) {
+        if (t.answer.turnId && displayedTurns.has(t.answer.turnId)) continue;
+        if (t.answer.turnId) displayedTurns.add(t.answer.turnId);
         appendUserBubble(t.message);
         appendCoachTurn(t.answer);
       }
@@ -1558,31 +1595,8 @@
       $("summary").hidden = false;
     } else if (workout) $("summary").hidden = true;
   }
-  function drawTrack(points) {
-    $("track-map").hidden = points.length < 2;
-    if (points.length < 2) return;
-    const lat = points.map((p) => p[0]),
-      lon = points.map((p) => p[1]),
-      west = Math.min(...lon),
-      south = Math.min(...lat);
-    const cos = Math.max(0.01, Math.cos((lat[0] * Math.PI) / 180));
-    const scale = Math.min(
-      296 / Math.max(0.000001, (Math.max(...lon) - west) * cos),
-      100 / Math.max(0.000001, Math.max(...lat) - south),
-    );
-    $("track-path").setAttribute(
-      "d",
-      points
-        .map(
-          ([a, b], i) =>
-            (i ? "L" : "M") +
-            (12 + (b - west) * cos * scale).toFixed(1) +
-            " " +
-            (112 - (a - south) * scale).toFixed(1),
-        )
-        .join(" "),
-    );
-  }
+  const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
+  window.addEventListener("resize", () => records.render());
   $("detect-activity").onclick = () => {
     manualSport = false;
     records.post("detect");

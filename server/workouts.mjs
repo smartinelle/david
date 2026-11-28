@@ -83,7 +83,7 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
   const [turns, workouts, plan, days] = await Promise.all([
     pool.query(
       forCoach
-        ? "SELECT message,jsonb_build_object('reply',answer->'reply') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
+        ? "SELECT message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
         : "SELECT message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
       [athlete],
     ),
@@ -164,14 +164,18 @@ function summarize(w, points) {
       latestHr = { at: t, value: p.hr };
     }
     if (p.lat === null) continue;
+    let measuredSpeed = p.speed;
     if (last && last.segment === p.segment) {
       const dt = (t - last.at.getTime()) / 1000,
         d = meters(last, p);
       if (dt > 0 && dt <= 90 && d / dt < 35 && d > 2) distance += d;
+      if (measuredSpeed == null && dt >= 1 && dt <= 30 && d / dt < 35) {
+        measuredSpeed = d <= 2 ? 0 : d / dt;
+      }
     }
     last = p;
     track.push([p.lat, p.lon]);
-    if (p.speed !== null) speed.push([t, p.speed]);
+    if (measuredSpeed != null) speed.push([t, measuredSpeed]);
   }
   return {
     id: w.id,
@@ -228,6 +232,13 @@ async function updateRecordedDistance(c, w) {
     [w.athlete, w.id, summarize(w, rows).distanceM],
   );
 }
+async function insertWorkout(c, athlete, id, sport, plan) {
+  const { rows } = await c.query(
+    "INSERT INTO david_workouts(athlete,id,sport,plan) VALUES($1,$2,$3,$4) RETURNING id,sport,changed,status",
+    [athlete, id, sport, plan],
+  );
+  return rows[0];
+}
 export async function changeWorkout(athlete, input) {
   await init();
   const id = uuid(input.id);
@@ -242,10 +253,7 @@ export async function changeWorkout(athlete, input) {
       );
       if (prev.rows.some((r) => r.id === id)) return;
       if (prev.rowCount) throw problem(409, "A workout is already open.");
-      await c.query(
-        "INSERT INTO david_workouts(athlete,id,sport,plan) VALUES($1,$2,$3,$4)",
-        [athlete, id, input.sport, await planFor(c, athlete)],
-      );
+      await insertWorkout(c, athlete, id, input.sport, await planFor(c, athlete));
       return;
     }
     const result = await c.query(
@@ -306,12 +314,26 @@ export async function cachedTurn(athlete, id) {
     )
   ).rows[0]?.answer;
 }
-export async function saveTurn(athlete, id, message, answer, workout) {
-  const inserted = await pool.query(
+export async function saveTurn(athlete, id, message, answer, workout, startSport = null) {
+  const insert = (c, linkedWorkout) => c.query(
     "INSERT INTO david_turns(athlete,id,message,answer,workout_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
-    [athlete, id, message, answer, workout],
+    [athlete, id, message, answer, linkedWorkout],
   );
-  return inserted.rowCount ? answer : cachedTurn(athlete, id);
+  if (!["run", "ride"].includes(startSport)) {
+    const inserted = await insert(pool, workout);
+    return inserted.rowCount ? answer : cachedTurn(athlete, id);
+  }
+  return transaction(async c => {
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
+    const prior = await c.query("SELECT answer FROM david_turns WHERE athlete=$1 AND id=$2", [athlete, id]);
+    if (prior.rowCount) return prior.rows[0].answer;
+    const open = await c.query("SELECT id,sport,changed,status FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
+    const plan = answer.planMinutes ? { minutes:answer.planMinutes, steps:answer.planSteps, description:answer.reply } : await planFor(c, athlete);
+    const row = open.rows[0] || await insertWorkout(c, athlete, id, startSport, plan);
+    if (row.status === "active") answer.startedWorkout = { id:row.id, sport:row.sport, changed:row.changed.getTime() };
+    await insert(c, row.id);
+    return answer;
+  });
 }
 
 export async function saveChart(athlete, id, chart) {

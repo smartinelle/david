@@ -9,6 +9,8 @@ function workoutClient({ onChange, onError }) {
   let deviceStatus = "",
     motion = null,
     latestHr = null,
+    lastFix = null,
+    gpsStatus = "",
     syncing = null;
   const native = window.webkit?.messageHandlers?.sensors;
   const call = async (body) => {
@@ -33,7 +35,7 @@ function workoutClient({ onChange, onError }) {
     onChange(data, {
       deviceStatus,
       motion,
-      latestHr,
+      latestHr, lastFix, gpsStatus,
       native: Boolean(native),
       busy,
     });
@@ -43,6 +45,17 @@ function workoutClient({ onChange, onError }) {
       ids = new Set(q.map((e) => e.p.id));
     for (const p of points) if (!ids.has(p.id)) q.push({ id, p });
     localStorage.setItem(key(), JSON.stringify(q));
+  }
+  function noteFix(p, id) {
+    if (id !== data?.workout?.id || !Number.isFinite(p?.lat) || !Number.isFinite(p.lon) || (lastFix && p.at <= lastFix.at)) return;
+    let speed = Number.isFinite(p.speed) && p.speed >= 0 && p.speed < 35 ? p.speed : null;
+    if (speed == null && lastFix) {
+      const dt = (p.at - lastFix.at) / 1000;
+      const meters = 111195 * Math.hypot(p.lat - lastFix.lat, (p.lon - lastFix.lon) * Math.cos(p.lat * Math.PI / 180));
+      if (dt >= 1 && dt <= 30 && meters / dt < 35) speed = meters <= 2 ? 0 : meters / dt;
+    }
+    lastFix = { ...p, speed };
+    gpsStatus = "";
   }
   async function drain() {
     if (!owner) return;
@@ -72,6 +85,8 @@ function workoutClient({ onChange, onError }) {
       watch = null;
     }
     const w = data?.workout;
+    lastFix = null;
+    gpsStatus = "";
     if (w?.status !== "active") {
       post("stop");
       latestHr = null;
@@ -84,7 +99,7 @@ function workoutClient({ onChange, onError }) {
       return;
     }
     if (!navigator.geolocation) {
-      deviceStatus = "GPS unavailable";
+      gpsStatus = "GPS unavailable on this device.";
       notify();
       return;
     }
@@ -98,24 +113,21 @@ function workoutClient({ onChange, onError }) {
           return;
         const c = pos.coords;
         if (c.accuracy > 65) return;
-        append(
-          [
-            {
-              id: crypto.randomUUID(),
-              segment,
-              at: Math.round(pos.timestamp),
-              lat: c.latitude,
-              lon: c.longitude,
-              accuracy: c.accuracy,
-              speed: c.speed,
-            },
-          ],
-          w.id,
-        );
+        const point = {
+          id: crypto.randomUUID(),
+          segment,
+          at: Math.round(pos.timestamp),
+          lat: c.latitude,
+          lon: c.longitude,
+          accuracy: c.accuracy,
+          speed: c.speed,
+        };
+        noteFix(point, w.id);
+        append([point], w.id);
+        notify();
       },
       (err) => {
-        deviceStatus =
-          err.code === 1 ? "Location permission needed" : "Waiting for GPS";
+        gpsStatus = err.code === 1 ? "Allow location access for David or this browser to record your route." : "Waiting for a GPS signal…";
         notify();
       },
       { enableHighAccuracy: true, maximumAge: 0 },
@@ -124,10 +136,16 @@ function workoutClient({ onChange, onError }) {
   window.addEventListener("david-sensors", (e) => {
     const m = e.detail;
     if (!owner || m.owner !== owner) return;
-    if (m.type === "status") deviceStatus = m.message;
+    if (m.type === "status") {
+      if (/location|gps/i.test(m.message)) gpsStatus = m.message;
+      else deviceStatus = m.message;
+    }
+    if (m.type === "fix") noteFix(m.point, m.id);
+    if (m.type === "heartRate") latestHr = { value: m.value, at: m.at };
     if (m.type === "activity") motion = m.sport;
     if (m.type === "samples" && m.points.length) {
       try {
+        for (const p of m.points) noteFix(p, m.id);
         append(m.points, m.id);
         post("ack", { ids: m.points.map((p) => p.id) });
         const p = m.points.filter((p) => p.hr).at(-1);
@@ -224,6 +242,7 @@ function workoutClient({ onChange, onError }) {
   });
   return {
     refresh,
+    render: notify,
     sync,
     flushSamples,
     action,

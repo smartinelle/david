@@ -88,3 +88,25 @@ test(
     assert.equal(synced.weekly.at(-1).km, 0.01);
   },
 );
+
+test("replaying a confirmed coach start keeps one workout and one plan", { skip: !process.env.DAVID_TEST_DATABASE_URL }, async () => {
+  process.env.DATABASE_URL = process.env.DAVID_TEST_DATABASE_URL;
+  const { stateFor, saveTurn, changeWorkout } = await import("../server/workouts.mjs");
+  const athlete = randomUUID();
+  await stateFor(athlete);
+  const offer = {reply: "Say start to record.", offeredSport: "ride", planMinutes: 20, planSteps: ["Ride easy for 20 minutes."]};
+  await saveTurn(athlete, randomUUID(), "Plan a ride for later", offer, null);
+  assert.equal((await stateFor(athlete)).workout, null);
+  const id = randomUUID(), reply = {reply: "Recording your ride.", planMinutes: 0};
+  const starts = await Promise.all([1,2].map(() => saveTurn(athlete, id, "start", {...reply}, null, "ride")));
+  assert.deepEqual(starts[0].startedWorkout, starts[1].startedWorkout);
+  const state = await stateFor(athlete);
+  assert.equal(state.recent.length, 1);
+  assert.equal(state.workout.plan.minutes, 20);
+  assert.equal(state.workout.sport, "ride");
+  const points = [0,1].map(i => ({id: randomUUID(), segment:id, at:state.workout.started + i*2000, lat:52 + i*0.0001, lon:13, accuracy:5}));
+  await changeWorkout(athlete,{action:"samples",id,points});
+  const speed = (await stateFor(athlete)).workout.speed;
+  assert.equal(speed.length, 1);
+  assert.ok(speed[0][1] > 5 && speed[0][1] < 6);
+});

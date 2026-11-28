@@ -4,5 +4,5 @@
 <key>NSLocationWhenInUseUsageDescription</key><string>Record your route, distance and speed during a workout and show directions.</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Read heart rate from the Bluetooth monitor you choose.</string>
 <key>NSMotionUsageDescription</key><string>Identify running or cycling when you enable activity detection.</string>
-<key>UIBackgroundModes</key><array><string>location</string><string>bluetooth-central</string></array>
+<key>UIBackgroundModes</key><array><string>audio</string><string>location</string><string>bluetooth-central</string></array>
 </dict></plist>

@@ -16,6 +16,7 @@ struct CoachView: UIViewControllerRepresentable {
 
 final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private let sensors = WorkoutSensors()
+    private let liveVoice = LiveVoice()
     private var web: WKWebView!
     private let retry = UIButton(type: .system)
     private var backend: URL?
@@ -29,8 +30,12 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self,name:"sensors")
+        #if !DEBUG
+        config.userContentController.add(self,name:"liveVoice")
+        #endif
         web = WKWebView(frame: .zero, configuration: config)
         sensors.web=web; sensors.host=self
+        liveVoice.web=web; liveVoice.sensors=sensors
         web.navigationDelegate = self
         web.uiDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
@@ -60,6 +65,7 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         #else
         backend = URL(string: "https://david-run-coach.vercel.app/")
         #endif
+        sensors.backend = backend
         connect()
     }
 
@@ -77,9 +83,14 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name=="sensors", message.frameInfo.isMainFrame, isBackend(message.frameInfo.request.url),
+        guard message.frameInfo.isMainFrame, isBackend(message.frameInfo.request.url),
             let command=message.body as? [String:Any] else{return}
-        sensors.handle(command)
+        if message.name == "sensors" { sensors.handle(command) }
+        if message.name == "liveVoice", let backend { liveVoice.handle(command, backend: backend) }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if webView.url?.path == "/api/access" { liveVoice.signedOut() }
     }
 
     private func isBackend(_ url: URL?) -> Bool {

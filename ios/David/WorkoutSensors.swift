@@ -1,3 +1,4 @@
+import CryptoKit
 import UIKit
 import CoreLocation
 import CoreBluetooth
@@ -8,6 +9,10 @@ import WebKit
 final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManagerDelegate, CBPeripheralDelegate {
     weak var host: UIViewController?
     weak var web: WKWebView?
+    var backend: URL?
+    private var uploadCookie: String?
+    private var uploading = false
+    private var nextUpload = Date.distantPast
     private let gps = CLLocationManager()
     private let motion = CMMotionActivityManager()
     private var bluetooth: CBCentralManager?
@@ -45,16 +50,30 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
                 stop()
                 if let strap { bluetooth?.cancelPeripheralConnection(strap) }
                 wantsHR = false
+                uploadCookie = nil
                 owner = who
                 let saved = (try? Data(contentsOf:file)) ?? Data()
                 pending = saved.split(separator:10).compactMap { try? JSONSerialization.jsonObject(with:Data($0)) as? [String:Any] }
             }
+            #if !DEBUG
+            let boundOwner = owner
+            web?.configuration.websiteDataStore.httpCookieStore.getAllCookies { [weak self] cookies in
+                guard let self, self.owner == boundOwner else { return }
+                let login = cookies.first { cookie in
+                    guard cookie.name == "__Host-david", cookie.isSecure, cookie.domain == self.backend?.host else { return false }
+                    let digest = SHA256.hash(data: Data(("David athlete v1:" + cookie.value).utf8))
+                    return digest.map { String(format: "%02x", $0) }.joined() == boundOwner
+                }
+                self.uploadCookie = login.flatMap { HTTPCookie.requestHeaderFields(with: [$0])["Cookie"] }
+            }
+            #endif
             flush(); return
         }
         guard who == owner else { return }
         switch action {
         case "start":
             guard let id=command["id"] as? String, UUID(uuidString:id) != nil, let part=command["segment"] as? String, UUID(uuidString:part) != nil else{return}
+            if workout == id && segment == part { return }
             workout=id; segment=part
             gps.requestWhenInUseAuthorization()
             gps.allowsBackgroundLocationUpdates=true
@@ -66,7 +85,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
         case "pair":
             wantsHR=true
             if bluetooth == nil { bluetooth=CBCentralManager(delegate:self,queue:nil) }
-            else { scan() }
+            else if let bluetooth { centralManagerDidUpdateState(bluetooth) }
         case "flush": flush()
         case "ack":
             guard let ids=command["ids"] as? [String], !ids.isEmpty else{return}
@@ -77,7 +96,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
                 for p in keep { bytes.append(try JSONSerialization.data(withJSONObject:p)); bytes.append(10) }
                 try bytes.write(to:file,options:[.atomic,.completeFileProtectionUntilFirstUserAuthentication])
                 pending=keep
-                flush()
+                if UIApplication.shared.applicationState == .active { flush() }
             } catch {status("Could not update local sensor storage")}
         case "map":
             let track=(command["track"] as? [[Double]] ?? []).prefix(400).compactMap { p -> CLLocationCoordinate2D? in
@@ -112,8 +131,51 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
             defer {try? f.close()}
             try f.seekToEnd();try f.write(contentsOf:bytes)
             pending.append(p);receivedSinceFlush+=1
-            if receivedSinceFlush>=4 && UIApplication.shared.applicationState == .active {flush()}
+            if UIApplication.shared.applicationState == .active {
+                if receivedSinceFlush >= 4 { flush() }
+            } else if !uploading && Date() >= nextUpload {
+                uploadInBackground()
+            }
         } catch {status("Could not save sensor sample")}
+    }
+    // Keep locked-screen measurements available to the coach even while WebKit is suspended.
+    private func uploadInBackground() {
+        guard let backend, let uploadCookie, let batch = voiceSamples(),
+              let body = try? JSONSerialization.data(withJSONObject: batch) else { return }
+        var req = URLRequest(url: backend.appendingPathComponent("api/workout"))
+        req.httpMethod = "POST"
+        req.httpShouldHandleCookies = false
+        req.setValue(uploadCookie, forHTTPHeaderField: "Cookie")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = body
+        req.timeoutInterval = 15
+        let boundOwner = owner
+        uploading = true
+        URLSession.shared.dataTask(with: req) { [weak self] _, response, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.uploading = false
+                guard self.owner == boundOwner else { return }
+                let saved = (response as? HTTPURLResponse)?.statusCode == 200
+                self.nextUpload = Date().addingTimeInterval(saved ? 5 : 15)
+                if saved { self.acknowledgeVoiceSamples(batch) }
+            }
+        }.resume()
+    }
+    func startFromVoice(_ record: [String: Any]) {
+        guard let id = record["id"] as? String, let changed = record["changed"] as? Int64 else { return }
+        let time = String(format: "%012llx", changed)
+        handle(["action":"start", "owner":owner, "id":id, "segment":String(id.prefix(24)) + String(time.suffix(12))])
+    }
+
+    func voiceSamples() -> [String:Any]? {
+        guard let first = pending.first, let id = first["workout"] as? String else { return nil }
+        let points = Array(pending.prefix(while: { $0["workout"] as? String == id }).prefix(200))
+        return ["action":"samples", "id":id, "points":points]
+    }
+    func acknowledgeVoiceSamples(_ batch: [String:Any]) {
+        let ids = (batch["points"] as? [[String:Any]] ?? []).compactMap { $0["id"] as? String }
+        handle(["action":"ack", "owner":owner, "ids":ids])
     }
     private func flush() {
         receivedSinceFlush=0
@@ -125,20 +187,34 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
     }
     func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]){
         for p in locations where p.horizontalAccuracy>=0 && p.horizontalAccuracy<=65 && abs(p.timestamp.timeIntervalSinceNow)<10 {
-            sample(["lat":p.coordinate.latitude,"lon":p.coordinate.longitude,"accuracy":p.horizontalAccuracy,"speed":p.speed],at:p.timestamp)
+            var fix: [String:Any] = ["lat":p.coordinate.latitude,"lon":p.coordinate.longitude,"accuracy":p.horizontalAccuracy,"speed":p.speed]
+            sample(fix, at:p.timestamp)
+            if UIApplication.shared.applicationState == .active && !workout.isEmpty {
+                fix["at"] = Int64(p.timestamp.timeIntervalSince1970 * 1000)
+                emit(["type":"fix","id":workout,"point":fix])
+            }
         }
     }
     func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){if (error as? CLError)?.code == .denied {status("Location permission needed")}}
     func centralManagerDidUpdateState(_ central:CBCentralManager){
-        if central.state == .poweredOn && wantsHR {scan()} else {status("Bluetooth unavailable")}
+        guard wantsHR else { return }
+        switch central.state {
+        case .poweredOn: scan()
+        case .unauthorized: status("Allow David to use Bluetooth in iPhone Settings.")
+        case .poweredOff: status("Turn on Bluetooth in iPhone Settings.")
+        case .unsupported: status("Bluetooth heart rate monitors are unavailable on this device.")
+        default: status("Waiting for Bluetooth…")
+        }
     }
     private func scan() {
         guard let central=bluetooth, central.state == .poweredOn else {status("Turn on Bluetooth to connect");return}
         if strap?.state == .connected {status("Monitor connected");return}
         guard !scanning else{return}
-        scanning=true;peripherals.removeAll();central.scanForPeripherals(withServices:[service])
+        scanning = true
+        peripherals = Dictionary(uniqueKeysWithValues: central.retrieveConnectedPeripherals(withServices: [service]).map { ($0.identifier, $0) })
+        central.scanForPeripherals(withServices: [service])
         status("Searching for heart rate monitors")
-        DispatchQueue.main.asyncAfter(deadline:.now()+4) { [weak self] in self?.chooseMonitor() }
+        DispatchQueue.main.asyncAfter(deadline:.now()+8) { [weak self] in self?.chooseMonitor() }
     }
     func centralManager(_ central:CBCentralManager,didDiscover peripheral:CBPeripheral,advertisementData:[String:Any],rssi RSSI:NSNumber){
         peripherals[peripheral.identifier]=peripheral
@@ -169,6 +245,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
         guard error==nil,characteristic.uuid==measurement,let d=characteristic.value,d.count>=2 else{return}
         var bpm=Int(d[1]); if d[0]&1 != 0 {guard d.count>=3 else{return};bpm+=Int(d[2])<<8}
         guard (25...245).contains(bpm) else{return}
+        emit(["type":"heartRate","value":bpm,"at":Int64(Date().timeIntervalSince1970 * 1000)])
         status("Connected · "+String(bpm)+" bpm")
         sample(["hr":bpm],at:Date())
     }
