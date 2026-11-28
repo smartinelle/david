@@ -909,6 +909,8 @@
   }
 
   function freshChat() {
+    showError("");
+    clearReactionVideo();
     chatGeneration++;
     chatStartedAt = Date.now();
     const greeting = document.createElement("p");
