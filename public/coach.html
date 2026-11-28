@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=8" />
+    <link rel="stylesheet" href="coach.css?v=9" />
   </head>
   <body>
     <main class="app-frame">
@@ -201,12 +201,9 @@
             <div id="summary" class="end-summary" hidden></div>
           </section>
 
-          <!-- DEDICATED NON-OVERLAPPING PROMPT & UNBOXED CORNER COACH LANE -->
-          <div class="coach-lane" id="coach-lane">
-            <div class="session-coach">
-              <button type="button" class="orb" id="orb" aria-label="Start live voice session" aria-pressed="false">
-                <span class="orb-core" aria-hidden="true"></span>
-              </button>
+          <p id="coach-error" class="coach-error" role="alert"></p>
+
+          <form class="composer" id="composer">
               <button type="button" class="coach-identity" id="name-picker" aria-haspopup="dialog" aria-label="Choose coach">
               <span
                 class="corner-coach"
@@ -228,15 +225,8 @@
                   aria-label="Coach reaction animation"
                 ></video>
               </span>
-                <span id="name">David</span>
+                <span class="sr" id="name">David</span>
               </button>
-            </div>
-          </div>
-
-          <p id="coach-error" class="coach-error" role="alert"></p>
-
-          <!-- COMPOSER -->
-          <form class="composer" id="composer">
             <input
               id="message"
               type="text"
@@ -245,14 +235,11 @@
               aria-label="Message coach"
               placeholder="Message David..."
             />
-            <button type="button" id="composer-mic" class="composer-mic"
-              aria-label="Start live voice session" aria-pressed="false" title="Start live voice session">
-              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <g class="mic-glyph" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-                  <rect x="9" y="3" width="6" height="11" rx="3"/>
-                  <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/>
-                </g>
-                <rect class="stop-glyph" x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>
+            <button type="button" class="orb" id="orb" aria-label="Start live voice session" aria-pressed="false">
+              <span class="orb-core" aria-hidden="true"></span>
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round">
+                <g class="mic-glyph"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/></g>
+                <rect class="stop-glyph" x="7" y="7" width="10" height="10" rx="2" fill="white" stroke="none"/>
               </svg>
             </button>
             <button
@@ -614,6 +601,6 @@
     <script src="voice.js?v=7"></script>
     <script src="workout.js?v=5"></script>
     <script src="track-map.js?v=6"></script>
-    <script src="coach.js?v=8"></script>
+    <script src="coach.js?v=9"></script>
   </body>
 </html>

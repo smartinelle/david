@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>David · Berlin route style</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.css">
+<style>
+html,body,#map{height:100%;margin:0;background:#f8f6f0;font-family:system-ui}
+#credit{position:absolute;right:0;bottom:0;background:#fffffff0;color:#45423a;font-size:10px;padding:3px 6px}
+#credit a{color:inherit}
+</style>
+<div id="map" aria-label="Sample run through Berlin's Tiergarten"></div>
+<div id="credit"><a href="https://openfreemap.org/">OpenFreeMap</a> · <a href="https://openmaptiles.org/">OpenMapTiles</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></div>
+<script src="https://unpkg.com/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
+<script type="module">
+const response = await fetch('https://tiles.openfreemap.org/styles/positron');
+if (!response.ok) throw Error('Map style unavailable');
+const style = await response.json();
+const colors = {
+  background: '#f7f4ed', park: '#e2e9d9', landcover_wood: '#d4dfcb',
+  landuse_residential: '#eeeae1', water: '#bbd9e1', waterway: '#bbd9e1',
+  building: '#e1dacf', highway_path: '#aba68d', highway_minor: '#fffdf8',
+  highway_major_inner: '#fffdf8', highway_major_casing: '#d6cfc1'
+};
+for (const layer of style.layers) {
+  if (colors[layer.id]) {
+    layer.paint ??= {};
+    layer.paint[layer.type+'-color'] = colors[layer.id];
+  }
+  if (layer.type==='symbol' && layer.layout?.['text-field']) {
+    layer.paint ??= {};
+    layer.paint['text-color'] = '#67695f';
+    layer.paint['text-halo-color'] = '#f8f6ef';
+  }
+}
+const points = [[13.3519,52.5121],[13.3529,52.51225],[13.3535,52.51245],[13.3541,52.5129],[13.3554,52.5132]];
+const map = new maplibregl.Map({container:'map', style, center:points.at(-1), zoom:16, attributionControl:false});
+map.on('load', () => {
+  map.addSource('run',{type:'geojson',data:{type:'LineString',coordinates:points}});
+  for(const [id,width,color] of [['outline',7,'#fffdf8'],['track',4,'#ea4b0a']]) {
+    map.addLayer({id,type:'line',source:'run',layout:{'line-cap':'round','line-join':'round'},paint:{'line-width':width,'line-color':color}});
+  }
+  map.addSource('position',{type:'geojson',data:{type:'Point',coordinates:points.at(-1)}});
+  map.addLayer({id:'runner',type:'circle',source:'position',paint:{'circle-radius':5,'circle-color':'#266aca','circle-stroke-color':'#fff','circle-stroke-width':2}});
+  map.once('idle',()=>{document.documentElement.dataset.ready='true';});
+});
+</script>
+</html>

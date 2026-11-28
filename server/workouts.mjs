@@ -309,6 +309,15 @@ export async function changeWorkout(athlete, input) {
     );
   });
 }
+export async function chartCatalog(athlete) {
+  await init();
+  const result = await pool.query(
+    `SELECT id,at,answer->'chart'->>'title' AS title,answer->'chart'->>'metric' AS metric
+     FROM david_turns WHERE athlete=$1 AND answer->'chart'->>'svg' IS NOT NULL
+     ORDER BY at DESC LIMIT 24`, [athlete]);
+  return result.rows;
+}
+
 export async function cachedTurn(athlete, id) {
   await init();
   return (

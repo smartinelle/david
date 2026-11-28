@@ -1,6 +1,7 @@
 import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
 import { rideChart, illustrateChart } from "./ride-chart.mjs";
-import { stateFor, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
+import { stateFor, chartCatalog, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
+import {chartColors, planTimeline, reviseChart} from "./chart-library.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
 
@@ -86,11 +87,14 @@ const schema = {
         needed: {
           type: "BOOLEAN",
           description:
-            "True ONLY when the runner explicitly asks for a chart/graph OR asks a question about their heart rate, pace, weekly distance, or recovery vs normal/baseline. Must be FALSE for greetings, casual check-ins, or simple workout duration/planning requests.",
+            "True when asked to show the plan, visualize intervals, recall or edit a saved chart. Otherwise true when the runner explicitly asks for a chart/graph OR asks a question about their heart rate, pace, weekly distance, or recovery vs normal/baseline. Must be FALSE for greetings, casual check-ins, or casual planning without a visual request.",
         },
+        savedChartId: {type:"STRING", description:"For a request to reopen or restyle a saved graph, copy its exact id from savedCharts. Omit for a newly measured or planned graph."},
+        color: {type:"STRING", enum:chartColors, description:"Series color, only when requested."},
+        title: {type:"STRING", description:"Replacement chart title, only for explicit rename requests."},
         metric: {
           type: "STRING",
-          enum: ["hr_comparison", "pace_trend", "weekly_distance", "recovery"],
+          enum: ["hr_comparison", "pace_trend", "weekly_distance", "recovery", "session_plan"],
           description: "Required when needed is true. Choose the dataset for this graph.",
         },
       },
@@ -137,7 +141,10 @@ export async function coachTurn(input, athlete) {
   const id = input.turnId || randomUUID();
   const existing = await cachedTurn(athlete, id);
   if (existing) return existing;
-  const state = await stateFor(athlete, { forCoach: true });
+  const [state, savedCharts] = await Promise.all([
+    stateFor(athlete, { forCoach: true }),
+    chartCatalog(athlete),
+  ]);
   const sessionTurns = Number.isFinite(input.chatStartedAt)
     ? state.turns.filter(turn => new Date(turn.at).getTime() >= input.chatStartedAt)
     : state.turns;
@@ -178,6 +185,7 @@ export async function coachTurn(input, athlete) {
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
     lastStartOffer: sessionTurns.at(-1)?.answer.offeredSport || null,
     plan: state.plan,
+    savedCharts,
     recent: state.recent,
     weeklyKm: state.weekly,
     workout: w && {
@@ -213,7 +221,7 @@ export async function coachTurn(input, athlete) {
     : "gemini-3.1-flash-lite";
   const instructions =
     coach.personaPrompt +
-    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. Do not claim that an image was displayed in your spoken reply. Request a visual when it helps, and set its time window from the question. Athlete data: " +
     JSON.stringify(context);
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
@@ -286,15 +294,30 @@ export async function coachTurn(input, athlete) {
   const visualMetric = VALID_METRICS.has(rawVisual.metric)
     ? rawVisual.metric
     : "hr_comparison";
-  const chart = rawVisual.needed
-    ? await rideChart(
+  let chart = null;
+  if (rawVisual.needed && rawVisual.savedChartId) {
+    if (context.savedCharts.some(c => c.id === rawVisual.savedChartId)) {
+      const original = await cachedTurn(athlete, rawVisual.savedChartId);
+      if (original?.chart) chart = reviseChart(original.chart, rawVisual.savedChartId, rawVisual);
+    }
+  } else if (rawVisual.needed && rawVisual.metric === "session_plan") {
+    const plan = turn.planMinutes && turn.planSteps?.length
+      ? {minutes:turn.planMinutes, steps:turn.planSteps} : state.plan;
+    chart = planTimeline(plan);
+    if (chart && (process.env.F13_API_KEY || process.env.ESPRESSO_API_KEY)) {
+      chart.artPrompt = "A small editorial running shoe illustration in burnt orange for a planned intervals chart. No text or numbers.";
+      if (input.deferIllustration === true) chart.illustrationTurnId = id;
+      else chart = await illustrateChart(chart);
+    }
+  } else if (rawVisual.needed) {
+    chart = await rideChart(
         visualMetric,
         w,
         state.weekly,
         Math.min(86400, Math.max(0, Number(rawVisual.windowSeconds) || 0)),
         input.deferIllustration === true ? id : null,
-      )
-    : null;
+      );
+  }
   const reaction = VALID_REACTIONS.has(turn.reaction) ? turn.reaction : "none";
   const reactionClip =
     reaction !== "none" && coach.reactions?.[reaction]

@@ -110,3 +110,20 @@ test("replaying a confirmed coach start keeps one workout and one plan", { skip:
   assert.equal(speed.length, 1);
   assert.ok(speed[0][1] > 5 && speed[0][1] < 6);
 });
+
+test("stored interval plans retain exact durations and immutable SVG revisions", async () => {
+  const {planTimeline, reviseChart} = await import("../server/chart-library.mjs");
+  const steps = ["15 minute easy recovery run", "5 sets of 30 second sprints with 30 second easy jogs"];
+  const chart = planTimeline({minutes:20, steps});
+  assert.equal(chart.svg.match(/<rect /g).length, 11);
+  assert.match(chart.svg, /width="228.00"/);
+  assert.equal(planTimeline({minutes:25,steps}), null);
+  assert.equal(planTimeline({minutes:20,steps:["Run by feel"]}), null);
+  const blue = reviseChart(chart, "original", {color:"blue", title:"Tuesday strides"});
+  const green = reviseChart(blue, "blue-version", {color:"green"});
+  assert.equal(green.svg.match(/#28805b/g).length, 5);
+  assert.equal(blue.svg.match(/#365fc9/g).length, 5);
+  assert.equal(chart.svg.match(/#ff5a1f/g).length, 5);
+  assert.equal(green.title, "Tuesday strides");
+  assert.equal(green.parentTurnId, "blue-version");
+});

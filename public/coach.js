@@ -147,7 +147,6 @@
   const homeWelcomeVideo = $("home-welcome-video");
   const homeFigure = $("home-figure");
   const orb = $("orb");
-  const mic = $("composer-mic");
   const cornerCoach = $("corner-coach");
   const cornerFigure = $("corner-figure");
   const cornerVideo = $("corner-video");
@@ -257,10 +256,9 @@
       const label = isLive ? "End live voice session" : "Start live voice session";
       orb.setAttribute("aria-pressed", String(isLive));
       orb.setAttribute("aria-label", label);
-      mic.setAttribute("aria-pressed", String(isLive));
-      mic.setAttribute("aria-label", label);
       orb.classList.toggle("is-live", isLive);
-      mic.title = label;
+      orb.title = label;
+      orb.dataset.state = nextState;
       orb.classList.toggle("is-reply", voiceState === "reply");
       $("status").textContent =
         {
@@ -292,8 +290,9 @@
     const isLive = voiceState !== "off";
     $("send-btn").disabled = sending || isLive;
     $("message").disabled = isLive;
-    mic.disabled = sending && !isLive;
+    orb.disabled = sending && !isLive;
     $("send-btn").hidden = isLive || !$("message").value.trim();
+    $("composer").classList.toggle("has-draft", !isLive && !!$("message").value.trim());
     document.querySelectorAll(".prompt-pill").forEach((btn) => {
       btn.disabled = sending || isLive;
     });
@@ -392,8 +391,7 @@
     const isChat = tab === "chat";
     $("chat").hidden = !isChat;
     $("map").hidden = isChat;
-    $("coach-lane").classList.toggle("map-mode", !isChat);
-    $("composer").hidden = !isChat;
+    $("composer").classList.toggle("map-mode", !isChat);
 
     if (isChat) {
       $("tab-chat").setAttribute("aria-current", "page");
@@ -493,10 +491,6 @@
       c.face || c.figure,
       "assets/coaches/david-face.png",
     );
-    const figureUrl = safeMediaUrl(
-      c.figure || c.face,
-      "assets/coaches/david-figure.png",
-    );
 
     // Profile sheet sync
     $("profile-coach-avatar").src = faceUrl;
@@ -506,7 +500,7 @@
     $("name").textContent = c.name;
     $("name-picker").setAttribute("aria-label", c.name + ", choose coach");
     $("message").placeholder = `Message ${c.name}...`;
-    cornerFigure.src = figureUrl;
+    cornerFigure.src = safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
     cornerFigure.alt = `${c.name} coach character`;
 
     [...$("roster").children].forEach((card, k) => {
@@ -1007,7 +1001,7 @@
           art.style.maxWidth = "72px";
           if (mountSafeSvg(art, chart.illustration)) head.prepend(art);
         }
-        const source = chart.source === "espresso" ? "F13 Espresso" : "Telemetry";
+        const source = chart.source === "espresso" ? "F13 artwork" : chart.metric === "session_plan" ? "Planned effort" : "Telemetry";
         sub.textContent = (chart.subtitle || "Recorded workout") + " · " + source;
       }
       updateChartArt(turn.chart);
@@ -1365,7 +1359,7 @@
   });
 
   $("message").oninput = syncControls;
-  mic.onclick = orb.onclick = () => {
+  orb.onclick = () => {
     showError("");
     if (voiceState !== "off") {
       voice.stop();
