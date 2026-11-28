@@ -575,7 +575,7 @@ ${gridLines}
  * falling back to a clean deterministic SVG only on remote API failure.
  */
 export async function generateEspressoSvg({
-  measuredPrompt,
+  measuredPrompt, referenceImage,
   question = "",
   title = "Heart Rate vs Normal",
   prompt = "",
@@ -612,7 +612,10 @@ export async function generateEspressoSvg({
         },
         body: JSON.stringify({
           model: "espresso",
-          messages: [{ role: "user", content: espressoPrompt }],
+          messages: [{ role: "user", content: referenceImage ? [
+            {type:"text", text:espressoPrompt},
+            {type:"image_url", image_url:{url:"data:image/webp;base64," + referenceImage.toString("base64")}},
+          ] : espressoPrompt }],
         }),
       });
       if (response.ok) {

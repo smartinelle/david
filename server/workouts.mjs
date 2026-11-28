@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS david_workouts (
   distance_m int,plan jsonb, PRIMARY KEY(athlete,id)
 );
 ALTER TABLE david_workouts ADD COLUMN IF NOT EXISTS scene text;
+CREATE TABLE IF NOT EXISTS david_scene_art (scene text PRIMARY KEY, svg text NOT NULL);
 CREATE TABLE IF NOT EXISTS david_next_scene (athlete text PRIMARY KEY, scene text NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS david_active ON david_workouts(athlete) WHERE status <> 'finished';
 CREATE TABLE IF NOT EXISTS david_samples (
@@ -76,6 +77,17 @@ async function init() {
   });
   await ready;
 }
+export async function getSceneArt(id) {
+  await init();
+  const {rows} = await pool.query("SELECT svg FROM david_scene_art WHERE scene=$1", [id]);
+  return rows[0]?.svg;
+}
+
+export async function storeSceneArt(id, svg) {
+  await pool.query("INSERT INTO david_scene_art(scene,svg) VALUES ($1,$2) ON CONFLICT DO NOTHING", [id, svg]);
+  return getSceneArt(id);
+}
+
 function planFromAnswer(answer) {
   return { minutes: answer.planMinutes, steps: answer.planSteps || [], groups: answer.planGroups, description: answer.reply };
 }

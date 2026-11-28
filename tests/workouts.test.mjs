@@ -190,3 +190,36 @@ test("a workout keeps its scene until a runner asks to change it", { skip: !proc
   assert.equal((await stateFor(athlete)).workout.scene.title, "On the list?");
   await assert.rejects(changeWorkout(athlete, { action:"scene", id:null, scene:"yoga" }), {status:409});
 });
+
+test("scene artwork uses the reference, reuses a saved vector, and supports a text-only provider", {skip: !process.env.DAVID_TEST_DATABASE_URL}, async t => {
+  process.env.DATABASE_URL = process.env.DAVID_TEST_DATABASE_URL;
+  const {coachTurn} = await import("../server/coach.mjs");
+  const {default:pg} = await import("pg");
+  const {stateFor} = await import("../server/workouts.mjs");
+  await stateFor("art-test");
+  const db = new pg.Client({connectionString:process.env.DAVID_TEST_DATABASE_URL});
+  await db.connect();
+  t.after(() => db.end());
+  await db.query("DELETE FROM david_scene_art WHERE scene IN ('rail','kebab')");
+  const previous = process.env.F13_API_KEY;
+  process.env.F13_API_KEY = "test-key";
+  t.after(() => { if (previous === undefined) delete process.env.F13_API_KEY; else process.env.F13_API_KEY = previous; });
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (_, options) => {
+    const content = JSON.parse(options.body).messages[0].content;
+    calls.push(content);
+    if (Array.isArray(content) && content[0].text.includes("döner")) return new Response("", {status:415});
+    return Response.json({choices:[{message:{content:'<svg viewBox="0 0 32 32"><circle r="8"/></svg>'}}]});
+  });
+  const request = scene => coachTurn({action:"scene_art",scene}, "art-test");
+  const [first, concurrent] = await Promise.all([request("rail"),request("rail")]);
+  assert.equal(first.source, "espresso");
+  assert.deepEqual(first, concurrent);
+  assert.deepEqual(first, await request("rail"));
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][1].image_url.url, /^data:image\/webp;base64,/);
+  assert.equal((await request("kebab")).source, "espresso");
+  assert.equal(calls.length, 3);
+  assert.equal(typeof calls[2], "string");
+  await assert.rejects(request("unknown"), {status:400});
+});

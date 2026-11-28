@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=14" />
+    <link rel="stylesheet" href="coach.css?v=15" />
   </head>
   <body>
     <main class="app-frame">
@@ -42,11 +42,11 @@
           </header>
 
           <div class="hero-stage">
-            <button type="button" id="home-character" aria-label="Greet your coach">
+            <button type="button" id="home-character" data-coach-motion="david" aria-label="Greet your coach">
             <video
               id="home-welcome-video"
               class="home-hero-media"
-              poster="assets/coaches/david-welcome-end.png"
+              hidden
               autoplay
               muted
               playsinline
@@ -55,9 +55,8 @@
             <img
               id="home-figure"
               class="home-hero-media home-hero-still"
-              src="assets/coaches/david-welcome-end.png"
+              src="assets/coaches/motion/david/poster.webp"
               alt="David running coach figure"
-              hidden
             />
             <img id="home-motion" alt="" hidden />
             </button>
@@ -170,7 +169,6 @@
               <span id="session-distance"></span> · <span id="session-elapsed"></span>
             </div>
             <figure id="workout-scene" hidden>
-              <img id="scene-image" alt="" />
               <figcaption><strong id="scene-title"></strong><span id="scene-phase"></span></figcaption>
               <button type="button" id="scene-open" aria-label="Change workout visual" aria-haspopup="dialog">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
@@ -240,6 +238,9 @@
           <section id="map" class="screen map-screen" aria-label="Map" hidden>
             <div class="map-head">
               <h2 id="map-title">Ready to run</h2>
+              <button type="button" class="icon-btn" id="map-theme" aria-label="Choose workout theme" aria-haspopup="dialog">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+              </button>
               <select id="sport" aria-label="Workout activity">
                 <option value="run">Run</option><option value="ride">Ride</option>
               </select>
@@ -299,7 +300,7 @@
 
     <dialog class="sheet" id="scene-library" aria-labelledby="library-title">
       <div class="sheet-handle" aria-hidden="true"></div>
-      <header class="sheet-header"><h2 id="library-title">Workout visuals</h2>
+      <header class="sheet-header"><h2 id="library-title">Workout theme</h2>
         <form method="dialog"><button class="sheet-circle-btn" aria-label="Close visual library">✕</button></form>
       </header>
       <p id="library-context"></p>
@@ -602,6 +603,8 @@
     <script src="voice.js?v=12"></script>
     <script src="workout.js?v=14"></script>
     <script src="track-map.js?v=7"></script>
-    <script src="coach.js?v=14"></script>
+    <script src="session-timeline.js?v=1"></script>
+    <script src="coach-motion.js?v=1"></script>
+    <script src="coach.js?v=15"></script>
   </body>
 </html>

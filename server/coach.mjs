@@ -1,3 +1,4 @@
+import {sceneArt} from "./scene-art.mjs";
 import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
 import { rideChart, illustrateChart } from "./ride-chart.mjs";
 import { stateFor, chartCatalog, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
@@ -166,6 +167,12 @@ export function quickReadout(text, live) {
 export async function coachTurn(input, athlete) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new CoachError(400, "Malformed turn request.");
+  }
+
+  if (input.action === "scene_art") {
+    if (typeof input.scene !== "string" || !Object.hasOwn(sceneTitles, input.scene)) throw new CoachError(400, "Unknown workout theme.");
+    const svg = await sceneArt(input.scene);
+    return {scene:input.scene, svg, source:svg ? "espresso" : "template"};
   }
 
   if (input.action === "illustrate") {
@@ -360,11 +367,6 @@ export async function coachTurn(input, athlete) {
   } else if (revision || (rawVisual.needed && rawVisual.metric === "session_plan")) {
     const saved = !revision && state.plan?.chartTurnId ? await cachedTurn(athlete, state.plan.chartTurnId) : null;
     chart = saved?.chart || planTimeline(revision || state.plan);
-    if (!saved?.chart && chart && (process.env.F13_API_KEY || process.env.ESPRESSO_API_KEY)) {
-      chart.artPrompt = "A small editorial running shoe illustration in burnt orange for a planned intervals chart. No text or numbers.";
-      if (input.deferIllustration === true) chart.illustrationTurnId = id;
-      else chart = await illustrateChart(chart);
-    }
   } else if (rawVisual.needed) {
     chart = await rideChart(
         visualMetric,

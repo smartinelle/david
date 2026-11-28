@@ -2,6 +2,7 @@
   "outputDirectory": "public",
   "functions": {
     "api/turn.js": {
+      "includeFiles": "public/assets/workout-scenes/*.webp",
       "maxDuration": 60
     },
     "api/custom-coach.js": {
