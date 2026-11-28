@@ -216,6 +216,16 @@ function validatedPoint(p) {
     segment: uuid(p.segment),
   };
 }
+async function updateRecordedDistance(c, w) {
+  const { rows } = await c.query(
+    "SELECT at,hr,lat,lon,speed,accuracy,segment FROM david_samples WHERE athlete=$1 AND workout=$2 ORDER BY at,id",
+    [w.athlete, w.id],
+  );
+  await c.query(
+    "UPDATE david_workouts SET distance_m=$3 WHERE athlete=$1 AND id=$2",
+    [w.athlete, w.id, summarize(w, rows).distanceM],
+  );
+}
 export async function changeWorkout(athlete, input) {
   await init();
   const id = uuid(input.id);
@@ -255,12 +265,14 @@ export async function changeWorkout(athlete, input) {
         )
       )
         throw problem(400, "Samples outside workout.");
-      await c.query(
+      const inserted = await c.query(
         `INSERT INTO david_samples(athlete,workout,id,at,hr,lat,lon,speed,accuracy,segment)
         SELECT $1,$2,p.* FROM jsonb_to_recordset($3::jsonb) AS p(id uuid,at timestamptz,hr int,lat float8,lon float8,speed real,accuracy real,segment text)
         ON CONFLICT DO NOTHING`,
         [athlete, id, JSON.stringify(pts)],
       );
+      if (w.status === "finished" && inserted.rowCount)
+        await updateRecordedDistance(c, w);
       return;
     }
     const next = { pause: "paused", resume: "active", finish: "finished" }[
@@ -273,14 +285,7 @@ export async function changeWorkout(athlete, input) {
     if (input.expectedChanged !== w.changed.getTime())
       throw problem(409, "Workout changed. Refresh and retry.");
     if (next === "finished") {
-      const { rows } = await c.query(
-        "SELECT at,hr,lat,lon,speed,accuracy,segment FROM david_samples WHERE athlete=$1 AND workout=$2 ORDER BY at,id",
-        [athlete, id],
-      );
-      await c.query(
-        "UPDATE david_workouts SET distance_m=$3 WHERE athlete=$1 AND id=$2",
-        [athlete, id, summarize(w, rows).distanceM],
-      );
+      await updateRecordedDistance(c, w);
     }
     await c.query(
       `UPDATE david_workouts SET status=$3, changed=clock_timestamp(),
