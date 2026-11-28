@@ -127,3 +127,29 @@ test("stored interval plans retain exact durations and immutable SVG revisions",
   assert.equal(green.title, "Tuesday strides");
   assert.equal(green.parentTurnId, "blue-version");
 });
+
+test("revising five sets to ten updates the time axis and all work intervals", async () => {
+  const {updatedPlan, planTimeline} = await import("../server/chart-library.mjs");
+  for (const repeat of [5, 10]) {
+    const plan = updatedPlan({planMinutes:0, planSteps:["15 min easy", repeat + " sets"],
+      planGroups:[{repeat:1, phases:[{seconds:900, effort:"easy"}]},
+        {repeat, phases:[{seconds:30, effort:"hard"}, {seconds:30, effort:"easy"}]}]});
+    assert.equal(plan.minutes, 15 + repeat);
+    const chart = planTimeline(plan);
+    assert.equal(chart.svg.match(/height="50"/g).length, repeat);
+    assert.ok(chart.svg.includes(plan.minutes + " min"));
+  }
+});
+
+test("live readouts use fresh belt and speed data, including a stationary reading", async () => {
+  const {liveReadings, quickReadout} = await import("../server/coach.mjs");
+  const at = Date.now(), hr = {at, value:82};
+  const w = {id:"run", status:"active", latestHr:{at:at-4000,value:79}, speed:[[at-4000,2]]};
+  const live = liveReadings({hr, workoutId:w.id, speed:{at,value:3}}, w, at);
+  assert.equal(quickReadout("What’s my heart rate and speed right now?", live), "Your heart rate is 82 beats per minute. Your speed is 10.8 kilometres per hour.");
+  assert.equal(liveReadings({hr}, null, at).heartRateBpm, 82);
+  assert.equal(liveReadings({workoutId:w.id,speed:{at,value:0}}, w, at).speedKmh, 0);
+  assert.equal(liveReadings({hr}, w, at + 16000).heartRateBpm, null);
+  assert.equal(liveReadings({hr}, {...w, status:"finished"}, at).speedKmh, null);
+  assert.equal(quickReadout("Is my heart rate higher than usual?", live), null);
+});

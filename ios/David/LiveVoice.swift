@@ -11,6 +11,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
     private var cookie = ""
     private var coach = ""
     private var sport = "run"
+    private var chatStartedAt: Double?
     private var generation = UUID()
     private var socket: URLSessionWebSocketTask?
     private var engine: AVAudioEngine?
@@ -36,13 +37,13 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
 
     @objc private func interrupted(_ note: Notification) {
         if state != "off", (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue {
-            stop("Audio was interrupted. Tap the microphone to reconnect.")
+            stop("Audio was interrupted. Tap the voice button to reconnect.")
         }
     }
 
     @objc private func routeChanged(_ note: Notification) {
         if state != "off", (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-            stop("Audio device disconnected. Tap the microphone to reconnect.")
+            stop("Audio device disconnected. Tap the voice button to reconnect.")
         }
     }
 
@@ -52,6 +53,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
             guard state == "off", let coach = command["coach"] as? String, !coach.isEmpty else { return }
             self.backend = backend
             self.coach = coach
+            self.chatStartedAt = command["chatStartedAt"] as? Double
             sport = command["sport"] as? String == "ride" ? "ride" : "run"
             lastError = nil
             generation = UUID()
@@ -81,7 +83,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
                     try await ws.send(.string(try encode(["type":"setup", "model_name":"default", "input_format":"pcm", "json_config":["language":"any"]])))
                     setupTimeout = Task {
                         try? await Task.sleep(nanoseconds: 12_000_000_000)
-                        if !Task.isCancelled, id == generation, state == "connecting" { stop("Voice connection timed out. Tap the microphone to retry.") }
+                        if !Task.isCancelled, id == generation, state == "connecting" { stop("Voice connection timed out. Tap the voice button to retry.") }
                     }
                     while id == generation {
                         let message = try await ws.receive()
@@ -143,14 +145,14 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
     }
 
     private func sendFrame(_ data: Data, socket: URLSessionWebSocketTask, id: UUID) {
-        guard outstandingFrames < 45 else { stop("Voice connection stalled. Tap the microphone to retry."); return }
+        guard outstandingFrames < 45 else { stop("Voice connection stalled. Tap the voice button to retry."); return }
         outstandingFrames += 1
         let text = "{\"type\":\"audio\",\"audio\":\"" + data.base64EncodedString() + "\"}"
         socket.send(.string(text)) { [weak self] error in
             DispatchQueue.main.async {
                 guard let self, self.generation == id else { return }
                 self.outstandingFrames -= 1
-                if error != nil { self.stop("Voice connection interrupted. Tap the microphone to retry.") }
+                if error != nil { self.stop("Voice connection interrupted. Tap the voice button to retry.") }
             }
         }
     }
@@ -160,7 +162,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
         case "ready":
             setupTimeout?.cancel()
             setState("listen")
-        case "error": throw failure("Gradium recognition failed. Tap the microphone to reconnect.")
+        case "error": throw failure("Gradium recognition failed. Tap the voice button to reconnect.")
         case "text":
             guard let text = msg["text"] as? String, !text.isEmpty, state == "listen" || listeningDuringPlayback else { return }
             if listeningDuringPlayback { player?.stop(); player = nil; setState("listen") }
@@ -184,7 +186,10 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
                 if saved != nil { sensors.acknowledgeVoiceSamples(batch) }
             }
             let turnID = UUID().uuidString.lowercased()
-            let answer = try await request("api/turn", ["coach":coach,"selectedSport":sport,"turnId":turnID,"text":transcript,"deferIllustration":true])
+            var body: [String:Any] = ["coach":coach, "selectedSport":sport, "turnId":turnID, "text":transcript,
+                                      "deferIllustration":true, "live":sensors?.voiceReadings() ?? [:]]
+            body["chatStartedAt"] = chatStartedAt
+            let answer = try await request("api/turn", body)
             guard id == generation else { return }
             let turn = try json(answer)
             guard let reply = turn["reply"] as? String else { throw failure("The coach could not answer.") }
@@ -220,7 +225,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: req)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw failure((try? json(data)["error"] as? String) ?? "Coach connection failed. Tap the microphone to retry.")
+            throw failure((try? json(data)["error"] as? String) ?? "Coach connection failed. Tap the voice button to retry.")
         }
         return data
     }

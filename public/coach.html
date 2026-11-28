@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=10" />
+    <link rel="stylesheet" href="coach.css?v=11" />
   </head>
   <body>
     <main class="app-frame">
@@ -69,33 +69,7 @@
 
           <div class="home-actions">
             <button type="button" class="cta-primary" id="home-start">
-              <svg
-                class="cta-mic-icon"
-                viewBox="0 0 20 20"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect
-                  x="7"
-                  y="2.75"
-                  width="6"
-                  height="9.5"
-                  rx="3"
-                  fill="currentColor"
-                />
-                <path
-                  d="M4.5 9.75C4.5 12.7876 6.96243 15.25 10 15.25C13.0376 15.25 15.5 12.7876 15.5 9.75"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                />
-                <path
-                  d="M10 15.25V17.75"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                />
-              </svg>
+              <svg class="cta-mic-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
               <span>Start session</span>
             </button>
           </div>
@@ -188,6 +162,11 @@
           </div>
           <!-- CHAT TAB -->
           <section id="chat" class="screen chat-screen" aria-label="Chat">
+            <div id="session-metrics" hidden>
+              <p class="session-pace"><strong id="session-pace"></strong> <small id="session-unit"></small></p>
+              <span id="session-distance"></span> · <span id="session-elapsed"></span>
+            </div>
+            <div id="critical-graph"></div>
             <div id="summary" class="end-summary" hidden></div>
             <div id="messages" class="messages" aria-live="polite">
               <div id="chat-intro">
@@ -201,6 +180,7 @@
                 <button type="button" class="coach-identity" id="name-picker" aria-haspopup="dialog" aria-label="Choose coach">
                   <span class="corner-coach" id="corner-coach" aria-live="off">
                     <img id="corner-figure" class="bundled-figure" src="assets/coaches/david-figure.png" alt="David coach character" />
+                    <img id="conversation-motion" hidden alt="" />
                     <video id="corner-video" preload="none" muted playsinline hidden aria-label="Coach reaction animation"></video>
                   </span>
                   <span class="sr" id="name">David</span>
@@ -223,7 +203,7 @@
             <span class="voice-caption" id="voice-caption" hidden></span>
             <button type="button" class="voice-button" id="voice-button" aria-label="Start live voice session" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-                <g class="mic-glyph"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3 0h6"/></g>
+                <g class="wave-glyph"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></g>
                 <rect class="stop-glyph" x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>
               </svg>
             </button>
@@ -286,8 +266,9 @@
           <!-- BOTTOM TAB BAR -->
           <nav class="nav" aria-label="Views">
             <button type="button" id="tab-chat" aria-current="page">
-              Chat
+              Coach
             </button>
+            <button type="button" id="history-open" aria-haspopup="dialog">History</button>
             <button type="button" id="tab-map">Map</button>
           </nav>
 
@@ -295,6 +276,15 @@
         </section>
       </article>
     </main>
+
+    <dialog class="sheet" id="history-sheet" aria-labelledby="history-title">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <header class="sheet-header"><h2 id="history-title">Conversation</h2>
+        <form method="dialog"><button class="sheet-circle-btn" aria-label="Close history">✕</button></form>
+      </header>
+      <div class="sheet-scroll" id="history-feed"></div>
+      <p id="history-empty">Your messages will appear here.</p>
+    </dialog>
 
     <!-- SCREEN 03: PROFILE & SETTINGS SHEET -->
     <dialog
@@ -583,9 +573,9 @@
       </form>
     </dialog>
 
-    <script src="voice.js?v=7"></script>
-    <script src="workout.js?v=5"></script>
+    <script src="voice.js?v=11"></script>
+    <script src="workout.js?v=11"></script>
     <script src="track-map.js?v=6"></script>
-    <script src="coach.js?v=10"></script>
+    <script src="coach.js?v=11"></script>
   </body>
 </html>

@@ -147,7 +147,8 @@
   const homeWelcomeVideo = $("home-welcome-video");
   const homeFigure = $("home-figure");
   const voiceButton = $("voice-button");
-  let splitLead = null;
+  let sessionHasPlanUpdate = false;
+  let pinnedChartKey = null;
   const figureSlot = $("figure-slot");
   const figureButton = $("name-picker");
   const intro = $("chat-intro");
@@ -235,6 +236,7 @@
     onError: showError,
     onSpeakingChange(isSpeaking) {
       figureButton.classList.toggle("is-speaking", isSpeaking);
+      syncConversationMotion();
       if (!isSpeaking) {
         clearPreviewPlayingState();
       }
@@ -246,6 +248,7 @@
   const voiceOptions = {
     coach: () => currentCoach().id,
     sport: () => $("sport").value,
+    chatStartedAt: () => chatStartedAt,
     onSavedTurn: showSavedTurn,
     player,
     onTurn: sendTurn,
@@ -259,7 +262,12 @@
       voiceButton.setAttribute("aria-label", label);
       figureButton.classList.toggle("is-live", isLive);
       voiceButton.title = label;
+      if (nativeVoice) {
+        if (nextState === "reply" && !$("thinking-indicator")) showThinkingIndicator();
+        else if (nextState !== "reply") $("thinking-indicator")?.remove();
+      }
       figureButton.dataset.voice = nextState;
+      syncConversationMotion();
       $("status").textContent =
         {
           off: "Voice off",
@@ -380,6 +388,7 @@
     appEl.dataset.view = view;
     viewHome.hidden = !isHome;
     viewSession.hidden = isHome;
+    syncConversationMotion();
     if (isHome) {
       voice.stop();
       player.stop();
@@ -395,6 +404,7 @@
     const isChat = tab === "chat";
     $("chat").hidden = !isChat;
     $("map").hidden = isChat;
+    syncConversationMotion();
     const composer = $("composer");
     composer.classList.toggle("map-mode", !isChat);
     const figureHost = isChat ? figureSlot : composer;
@@ -444,6 +454,25 @@
   // =========================================================================
   // COACH SELECTION, PROFILE SYNC & ROSTER RENDERING
   // =========================================================================
+  function syncConversationMotion() {
+    const motion = $("conversation-motion");
+    const id = currentCoach().id;
+    const active = !viewSession.hidden && !$("chat").hidden && !prefersReducedMotion()
+      && (voiceState !== "off" || figureButton.classList.contains("is-speaking"));
+    if (!active || !["david","nia","luca","mei"].includes(id)) {
+      motion.hidden = true;
+      motion.removeAttribute("src");
+      return;
+    }
+    const src = "assets/coaches/" + id + "-conversation.webp";
+    if (motion.getAttribute("src") === src) return;
+    motion.hidden = true;
+    motion.onload = () => { if (motion.getAttribute("src") === src) motion.hidden = false; };
+    motion.onerror = () => { motion.hidden = true; };
+    motion.src = src;
+  }
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", syncConversationMotion);
+
   function clearReactionVideo() {
     cornerVideo.pause();
     cornerVideo.hidden = true;
@@ -509,6 +538,7 @@
     $("message").placeholder = `Message ${c.name}...`;
     cornerFigure.src = safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
     cornerFigure.classList.toggle("bundled-figure", /^assets\/coaches\/(?:david|nia|luca|mei)-figure\.png$/.test(c.figure));
+    syncConversationMotion();
     cornerFigure.alt = `${c.name} coach character`;
 
     [...$("roster").children].forEach((card, k) => {
@@ -915,7 +945,10 @@
     clearReactionVideo();
     chatGeneration++;
     chatStartedAt = Date.now();
-    restoreFullReply();
+    $("history-feed").replaceChildren();
+    $("history-empty").hidden = false;
+    sessionHasPlanUpdate = false;
+    pinChart(records.data?.planChart);
     intro.hidden = false;
     $("messages").replaceChildren(intro, figureSlot);
     $("summary").hidden = true;
@@ -945,62 +978,28 @@
     });
   }
 
-  // Only the lines level with the figure need the narrower measure.
-  function restoreFullReply() {
-    if (!splitLead) return;
-    const {lead, paragraph} = splitLead;
-    paragraph.prepend(lead.textContent);
-    paragraph.normalize();
-    lead.remove();
-    splitLead = null;
+  function addHistory(text, speaker, isUser = false) {
+    const entry = document.createElement("p");
+    entry.className = isUser ? "history-user" : "history-coach";
+    const name = document.createElement("strong");
+    name.textContent = speaker;
+    entry.append(name, document.createTextNode(text));
+    const feed = $("history-feed");
+    const following = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 30;
+    feed.append(entry);
+    $("history-empty").hidden = true;
+    if ($("history-sheet").open && following) feed.scrollTop = feed.scrollHeight;
   }
-
-  function fitCurrentCue() {
-    restoreFullReply();
-    const turn = figureSlot.previousElementSibling;
-    if (!turn?.classList.contains("coach-turn") || !$("chat").clientWidth) return;
-    const paragraph = turn.querySelector(".coach-reply-text");
-    const height = figureSlot.clientHeight;
-    if (!height || paragraph.offsetHeight <= height) return;
-    const node = paragraph.firstChild;
-    if (!node || node.nodeType !== Node.TEXT_NODE) return;
-    const range = document.createRange();
-    range.selectNodeContents(paragraph);
-    const bottom = paragraph.getBoundingClientRect().bottom;
-    const words = [...node.data.matchAll(/\S+/gu)];
-    // Locate the first word on a line that fits beside the figure.
-    let lo = 0, hi = words.length;
-    while (lo < hi) {
-      const mid = Math.floor((lo + hi) / 2);
-      range.setStart(node, words[mid].index);
-      if (bottom - range.getBoundingClientRect().top <= height) hi = mid;
-      else lo = mid + 1;
-    }
-    if (!lo || lo === words.length) return;
-    const cut = words[lo].index;
-    const lead = document.createElement("p");
-    lead.className = "cue-lead";
-    lead.textContent = node.data.slice(0, cut);
-    node.deleteData(0, cut);
-    paragraph.before(lead);
-    splitLead = {lead, paragraph};
-  }
-  new ResizeObserver(fitCurrentCue).observe(figureSlot);
 
   function appendUserBubble(text) {
-    restoreFullReply();
-    intro.hidden = true;
-    $("prompt-pills").hidden = true;
-    const p = document.createElement("p");
-    p.className = "user-bubble";
-    p.textContent = text;
-    figureSlot.before(p);
-    scrollChatToBottom();
+    addHistory(text, "You", true);
   }
 
-  function appendCoachTurn(turn) {
-    restoreFullReply();
+  function appendCoachTurn(turn, restoring = false) {
+    $("thinking-indicator")?.remove();
+    addHistory(turn.reply, turn.coachName || currentCoach().name);
     intro.hidden = true;
+    $("messages").querySelector(".coach-turn")?.remove();
     const wrap = document.createElement("div");
     wrap.className = "coach-turn";
 
@@ -1016,67 +1015,81 @@
       route.onclick = () => $("open-map").click();
       wrap.append(route);
     }
-    if (turn.chart && turn.chart.svg) {
-      const card = document.createElement("figure");
-      card.className = "chart-card";
-
-      const head = document.createElement("div");
-      head.className = "chart-card-head";
-
-      const title = document.createElement("figcaption");
-      title.className = "chart-card-title";
-      title.textContent = turn.chart.title || "Heart rate vs. normal";
-      head.append(title);
-
-      if (
-        turn.chart.metric === "hr_comparison" &&
-        Number.isFinite(turn.chart.summary?.deltaBpm)
-      ) {
-        const d = turn.chart.summary.deltaBpm;
-        const deltaText = document.createElement("span");
-        deltaText.className = "delta-inline tabular";
-        deltaText.classList.toggle("is-normal", Math.abs(d) <= 5);
-        deltaText.textContent = `${d >= 0 ? "+" : ""}${d} bpm`;
-        head.append(deltaText);
-      }
-
-      const svgWrap = document.createElement("div");
-      svgWrap.className = "chart-svg-wrap";
-      const mounted = mountSafeSvg(svgWrap, turn.chart.svg);
-
-      const foot = document.createElement("div");
-      foot.className = "chart-card-foot";
-      const sub = document.createElement("span");
-      function updateChartArt(chart) {
-        if (chart.illustration) {
-          const art = document.createElement("div");
-          art.style.maxWidth = "72px";
-          if (mountSafeSvg(art, chart.illustration)) head.prepend(art);
-        }
-        const source = chart.source === "espresso" ? "F13 artwork" : chart.metric === "session_plan" ? "Planned effort" : "Telemetry";
-        sub.textContent = (chart.subtitle || "Recorded workout") + " · " + source;
-      }
-      updateChartArt(turn.chart);
-      if (mounted && turn.chart.illustrationTurnId) {
-        fetch("/api/turn", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "illustrate", turnId: turn.chart.illustrationTurnId }),
-        }).then(async response => {
-          if (response.ok) updateChartArt(await response.json());
-        }).catch(() => {}); // The measured graph is already visible.
-      }
-      foot.append(sub);
-
-      if (mounted) {
-        card.append(head, svgWrap, foot);
-        wrap.append(card);
+    if (turn.chart || turn.planMinutes) {
+      sessionHasPlanUpdate = true;
+      pinChart(turn.chart);
+      if (!restoring && records.data && turn.planMinutes) {
+        records.data.plan = {minutes:turn.planMinutes, steps:turn.planSteps};
+        records.data.planChart = turn.chart?.metric === "session_plan" ? turn.chart : null;
+        minutes = turn.planMinutes;
+        updatePlanCopy();
       }
     }
-
     figureSlot.before(wrap);
-    fitCurrentCue();
-    scrollChatToBottom();
+  }
+
+  function pinChart(chart) {
+    const host = $("critical-graph");
+    const key = chart?.svg ? JSON.stringify([chart.metric, chart.title, chart.subtitle, chart.svg, chart.illustrationTurnId, chart.illustration]) : null;
+    if (key === pinnedChartKey) return;
+    pinnedChartKey = key;
+    host.replaceChildren();
+    if (!chart?.svg) return;
+    const card = document.createElement("figure");
+    card.className = "chart-card";
+
+    const head = document.createElement("div");
+    head.className = "chart-card-head";
+
+    const title = document.createElement("figcaption");
+    title.className = "chart-card-title";
+    title.textContent = chart.title || "Heart rate vs. normal";
+    head.append(title);
+
+    if (
+      chart.metric === "hr_comparison" &&
+      Number.isFinite(chart.summary?.deltaBpm)
+    ) {
+      const d = chart.summary.deltaBpm;
+      const deltaText = document.createElement("span");
+      deltaText.className = "delta-inline tabular";
+      deltaText.classList.toggle("is-normal", Math.abs(d) <= 5);
+      deltaText.textContent = `${d >= 0 ? "+" : ""}${d} bpm`;
+      head.append(deltaText);
+    }
+
+    const svgWrap = document.createElement("div");
+    svgWrap.className = "chart-svg-wrap";
+    const mounted = mountSafeSvg(svgWrap, chart.svg);
+
+    const foot = document.createElement("div");
+    foot.className = "chart-card-foot";
+    const sub = document.createElement("span");
+    function updateChartArt(chart) {
+      if (chart.illustration) {
+        const art = document.createElement("div");
+        art.style.maxWidth = "72px";
+        if (mountSafeSvg(art, chart.illustration)) head.append(art);
+      }
+      const source = chart.source === "espresso" ? "F13 artwork" : chart.metric === "session_plan" ? "Planned effort" : "Telemetry";
+      sub.textContent = (chart.subtitle || "Recorded workout") + " · " + source;
+    }
+    updateChartArt(chart);
+    if (mounted && chart.illustrationTurnId) {
+      fetch("/api/turn", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "illustrate", turnId: chart.illustrationTurnId }),
+      }).then(async response => {
+        if (response.ok) updateChartArt(await response.json());
+      }).catch(() => {}); // The measured graph is already visible.
+    }
+    foot.append(sub);
+
+    if (mounted) {
+      card.append(head, svgWrap, foot);
+      host.append(card);
+    }
   }
 
   function openStartedWorkout() {
@@ -1085,7 +1098,6 @@
   }
 
   function showThinkingIndicator() {
-    restoreFullReply();
     const el = document.createElement("div");
     el.className = "thinking-turn";
     el.id = "thinking-indicator";
@@ -1101,13 +1113,7 @@
     );
     el.append(label, dots);
     figureSlot.before(el);
-    scrollChatToBottom();
     return el;
-  }
-
-  function scrollChatToBottom() {
-    const chat = $("chat");
-    chat.scrollTop = chat.scrollHeight;
   }
 
   // =========================================================================
@@ -1142,6 +1148,7 @@
           coach: coach.id,
           deferIllustration: true,
           selectedSport: $("sport").value,
+          live: records.liveReadings(),
           chatStartedAt,
           turnId: crypto.randomUUID(),
         }),
@@ -1305,6 +1312,12 @@
     player.unlock();
     showView("session");
     showTab("chat");
+  };
+
+  $("history-open").onclick = () => {
+    $("history-sheet").showModal();
+    const feed = $("history-feed");
+    feed.scrollTop = feed.scrollHeight;
   };
 
   $("btn-home").onclick = () => {
@@ -1560,6 +1573,11 @@
     const kmh = fresh ? (speed[1] * 3.6).toFixed(1) : null;
     $("pace").textContent = ride ? kmh ?? "—" : fresh && speed[1] > 0.3 ? clock(Math.round(1000 / speed[1])) : "—";
     $("pace-unit").textContent = ride ? "km/h" : "/km";
+    $("session-metrics").hidden = !workout;
+    $("session-pace").textContent = $("pace").textContent;
+    $("session-unit").textContent = $("pace-unit").textContent;
+    $("session-distance").textContent = $("distance").textContent;
+    $("session-elapsed").textContent = $("elapsed").textContent;
     $("run-speed").hidden = ride || !fresh;
     $("run-speed").textContent = fresh ? " · " + kmh + " km/h" : "";
     const points = workout ? [...w.track] : [];
@@ -1620,13 +1638,15 @@
     }
     if (!restored) {
       restored = true;
+      const restorePlanChart = !sessionHasPlanUpdate;
       for (const t of data.turns) {
         if (!workout || t.workout_id !== workout.id) continue;
         if (t.answer.turnId && displayedTurns.has(t.answer.turnId)) continue;
         if (t.answer.turnId) displayedTurns.add(t.answer.turnId);
         appendUserBubble(t.message);
-        appendCoachTurn(t.answer);
+        appendCoachTurn(t.answer, true);
       }
+      if (restorePlanChart && !$("critical-graph").childElementCount && data.planChart) pinChart(data.planChart);
     }
     document.querySelector(".profile-meta").textContent =
       data.weekly.reduce((sum, d) => sum + d.km, 0).toFixed(1) +
@@ -1659,7 +1679,7 @@
     if (records.data?.workout?.status !== "finished") return;
     showTab("chat");
     playReactionClip(currentCoach().reactions?.celebrate, "celebrate");
-    scrollChatToBottom();
+    $("chat").scrollTop = 0;
   };
   $("open-map").onclick = () =>
     records.post("map", {

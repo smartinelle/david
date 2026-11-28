@@ -330,7 +330,7 @@ async function streamingVoice(
 }
 
 // Build 3 owns the microphone and Gradium socket across screen lock.
-function nativeVoiceSession(bridge, { onState, onError, coach, sport, onSavedTurn }) {
+function nativeVoiceSession(bridge, { onState, onError, coach, sport, chatStartedAt, onSavedTurn }) {
   window.addEventListener("david-voice", ({ detail }) => {
     if (detail.type === "state") onState(detail.state);
     if (detail.type === "error") onError(detail.message);
@@ -343,7 +343,7 @@ function nativeVoiceSession(bridge, { onState, onError, coach, sport, onSavedTur
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
   window.addEventListener("pageshow", sync);
   return {
-    start: () => { onState("connecting"); bridge.postMessage({ action: "start", coach: coach(), sport: sport() }); },
+    start: () => { onState("connecting"); bridge.postMessage({ action: "start", coach: coach(), sport: sport(), chatStartedAt: chatStartedAt() }); },
     stop: () => bridge.postMessage({ action: "stop" }),
   };
 }

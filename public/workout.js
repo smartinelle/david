@@ -278,6 +278,10 @@ function workoutClient({ onChange, onError }) {
     sync,
     setRoute,
     flushSamples,
+    liveReadings() {
+      return {hr: monitorConnected ? latestHr : null, workoutId: data?.workout?.id,
+        speed: lastFix?.speed != null ? {at: lastFix.at, value: lastFix.speed} : null};
+    },
     action,
     post,
     get data() {

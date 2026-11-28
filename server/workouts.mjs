@@ -1,4 +1,5 @@
 import pg from "pg";
+import {planTimeline} from "./chart-library.mjs";
 import { createHash } from "node:crypto";
 
 const pool = new pg.Pool({
@@ -72,6 +73,10 @@ async function init() {
   });
   await ready;
 }
+function planFromAnswer(answer) {
+  return { minutes: answer.planMinutes, steps: answer.planSteps || [], groups: answer.planGroups, description: answer.reply };
+}
+
 async function planFor(c, athlete) {
   const { rows } = await c.query(
     "SELECT answer FROM david_turns WHERE athlete=$1 AND (answer->>'planMinutes')::int > 0 ORDER BY at DESC LIMIT 1",
@@ -79,7 +84,7 @@ async function planFor(c, athlete) {
   );
   const a = rows[0]?.answer;
   return a
-    ? { minutes: a.planMinutes, steps: a.planSteps || [], description: a.reply }
+    ? {...planFromAnswer(a), chartTurnId:a.chart?.metric === "session_plan" ? a.turnId : undefined}
     : null;
 }
 export async function stateFor(athlete, { forCoach = false } = {}) {
@@ -126,6 +131,7 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
   return {
     owner: athlete,
     weekly,
+    ...(!forCoach && {planChart:planTimeline(plan)}),
     plan,
     turns: turns.rows.reverse(),
     workout: w ? summarize(w, points) : null,
@@ -341,7 +347,7 @@ export async function saveTurn(athlete, id, message, answer, workout, startSport
     const prior = await c.query("SELECT answer FROM david_turns WHERE athlete=$1 AND id=$2", [athlete, id]);
     if (prior.rowCount) return prior.rows[0].answer;
     const open = await c.query("SELECT id,sport,changed,status FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
-    const plan = answer.planMinutes ? { minutes:answer.planMinutes, steps:answer.planSteps, description:answer.reply } : await planFor(c, athlete);
+    const plan = answer.planMinutes ? planFromAnswer(answer) : await planFor(c, athlete);
     const row = open.rows[0] || await insertWorkout(c, athlete, id, startSport, plan);
     if (row.status === "active") answer.startedWorkout = { id:row.id, sport:row.sport, changed:row.changed.getTime() };
     await insert(c, row.id);

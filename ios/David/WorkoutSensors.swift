@@ -11,6 +11,14 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
     weak var web: WKWebView?
     var backend: URL?
     private var uploadCookie: String?
+    private var lastHeartRate: [String:Any]?
+    private var lastSpeed: [String:Any]?
+    func voiceReadings() -> [String:Any] {
+        var readings: [String:Any] = ["workoutId": workout]
+        if strap?.state == .connected { readings["hr"] = lastHeartRate }
+        if !workout.isEmpty { readings["speed"] = lastSpeed }
+        return readings
+    }
     private var uploading = false
     private var nextUpload = Date.distantPast
     private let gps = CLLocationManager()
@@ -49,6 +57,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
             if owner != who {
                 stop()
                 if let strap { bluetooth?.cancelPeripheralConnection(strap) }
+                lastHeartRate = nil
                 wantsHR = false
                 uploadCookie = nil
                 owner = who
@@ -74,6 +83,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
         case "start":
             guard let id=command["id"] as? String, UUID(uuidString:id) != nil, let part=command["segment"] as? String, UUID(uuidString:part) != nil else{return}
             if workout == id && segment == part { return }
+            lastSpeed = nil
             workout=id; segment=part
             gps.requestWhenInUseAuthorization()
             gps.allowsBackgroundLocationUpdates=true
@@ -127,6 +137,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
         }
     }
     private func stop() {
+        lastSpeed = nil
         gps.stopUpdatingLocation();workout="";segment=""
         motion.stopActivityUpdates();motionStarted=false
     }
@@ -199,6 +210,9 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
     func locationManager(_ manager:CLLocationManager,didUpdateLocations locations:[CLLocation]){
         for p in locations where p.horizontalAccuracy>=0 && p.horizontalAccuracy<=65 && abs(p.timestamp.timeIntervalSinceNow)<10 {
             var fix: [String:Any] = ["lat":p.coordinate.latitude,"lon":p.coordinate.longitude,"accuracy":p.horizontalAccuracy,"speed":p.speed]
+            if p.speed >= 0 && p.speed < 35 {
+                lastSpeed = ["value":p.speed, "at":Int64(p.timestamp.timeIntervalSince1970 * 1000)]
+            }
             sample(fix, at:p.timestamp)
             if UIApplication.shared.applicationState == .active && !workout.isEmpty {
                 (host?.presentedViewController as? RouteView)?.appendWorkoutFix(p.coordinate)
@@ -244,6 +258,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
     func centralManager(_ central:CBCentralManager,didConnect peripheral:CBPeripheral){status("Monitor connected");peripheral.delegate=self;peripheral.discoverServices([service])}
     func centralManager(_ central:CBCentralManager,didFailToConnect peripheral:CBPeripheral,error:Error?){status("Connection failed. Tap to retry.")}
     func centralManager(_ central:CBCentralManager,didDisconnectPeripheral peripheral:CBPeripheral,error:Error?){
+        lastHeartRate = nil
         status("Monitor disconnected")
         if wantsHR && !workout.isEmpty {central.connect(peripheral)}
     }
@@ -257,6 +272,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
         guard error==nil,characteristic.uuid==measurement,let d=characteristic.value,d.count>=2 else{return}
         var bpm=Int(d[1]); if d[0]&1 != 0 {guard d.count>=3 else{return};bpm+=Int(d[2])<<8}
         guard (25...245).contains(bpm) else{return}
+        lastHeartRate = ["value":bpm, "at":Int64(Date().timeIntervalSince1970 * 1000)]
         emit(["type":"heartRate","value":bpm,"at":Int64(Date().timeIntervalSince1970 * 1000)])
         status("Connected · "+String(bpm)+" bpm")
         sample(["hr":bpm],at:Date())

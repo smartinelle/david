@@ -1,7 +1,7 @@
 import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
 import { rideChart, illustrateChart } from "./ride-chart.mjs";
 import { stateFor, chartCatalog, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
-import {chartColors, planTimeline, reviseChart} from "./chart-library.mjs";
+import {chartColors, planTimeline, samePlan, updatedPlan, reviseChart} from "./chart-library.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
 
@@ -37,7 +37,7 @@ const audioTypes = new Set([
 
 const schema = {
   type: "OBJECT",
-  required: ["reply", "transcript", "planMinutes", "reaction", "visual", "workoutIntent"],
+  required: ["reply", "transcript", "planMinutes", "planSteps", "planGroups", "reaction", "visual", "workoutIntent"],
   properties: {
     reply: {
       type: "STRING",
@@ -52,7 +52,7 @@ const schema = {
     planMinutes: {
       type: "INTEGER",
       description:
-        "Updated total plan duration (1–180) only when the runner agrees to change workout duration, otherwise 0.",
+        "Full updated total minutes when proposing or revising any workout, including changes to repetitions, effort or rest. Otherwise 0.",
     },
     workoutIntent: {
       type: "STRING", enum: ["none","offer_run","offer_ride","start_run","start_ride","confirm_start"],
@@ -67,7 +67,17 @@ const schema = {
       type: "ARRAY",
       items: { type: "STRING" },
       description:
-        "Ordered workout steps with timing when agreeing a new plan, otherwise empty.",
+        "Complete ordered steps matching your spoken proposal or revision, including unchanged warmup and all repeats and recoveries. Empty for an unchanged plan.",
+    },
+    planGroups: {
+      type: "ARRAY",
+      description: "Complete timeline whenever you propose or change a timed plan, even if only the repeat count changes. For 15 minutes easy then ten 30s sprints with 30s jogs: one group repeated once with 900 easy seconds; one group repeated ten times with 30 hard seconds then 30 easy seconds. For an unchanged plan or untimed steps return [].",
+      items: { type: "OBJECT", required: ["repeat", "phases"], properties: {
+        repeat: {type: "INTEGER"},
+        phases: {type: "ARRAY", items: {type: "OBJECT", required: ["seconds","effort"], properties: {
+          seconds: {type: "INTEGER"}, effort: {type: "STRING", enum: ["easy","steady","hard"]},
+        }}},
+      }},
     },
     reaction: {
       type: "STRING",
@@ -116,6 +126,36 @@ function lookupCoach(coachInput) {
   const mappedId = LEGACY_COACH_MAP[coachInput.trim().toLowerCase()];
   if (mappedId) return getCoach(mappedId);
   return null;
+}
+
+export function liveReadings(snapshot, workout, now = Date.now()) {
+  const active = workout?.status === "active";
+  function latest(candidates, min, max) {
+    return candidates.filter(s => Number.isFinite(s?.at) && now - s.at >= -2000 && now - s.at < 15000
+      && Number.isFinite(s.value) && s.value >= min && s.value <= max).sort((a,b) => b.at - a.at)[0]?.value ?? null;
+  }
+  const hr = latest([snapshot?.hr, active && workout.latestHr], 25, 245);
+  const lastSpeed = active && workout.speed?.at(-1);
+  const speed = active ? latest([snapshot?.workoutId === workout.id && snapshot.speed,
+    lastSpeed && {at: lastSpeed[0], value: lastSpeed[1]}], 0, 35) : null;
+  return {heartRateBpm: hr, speedKmh: speed === null ? null : Number((speed * 3.6).toFixed(1)),
+    paceSecondsPerKm: speed > 0.3 ? Math.round(1000 / speed) : null};
+}
+
+// Direct readouts use the same fresh samples as the coaching prompt. Broader
+// questions (trends, effort, advice) still go through the selected coach.
+export function quickReadout(text, live) {
+  if (typeof text !== "string") return null;
+  const question = text.toLowerCase().replace(/[’']/g, "").replace(/[?.,!]/g, "").trim();
+  const match = /^(?:(?:hey (?:coach|david) )?(?:(?:what(?:s| is| are)|tell me|read(?: out)?|can you (?:tell me|read(?: out)?)) )?(?:my |the )?(?:current |live )?)(heart rate|hr|speed|pace)(?: and (?:my )?(heart rate|hr|speed|pace))?(?: (?:right now|now|please))?$/.exec(question);
+  if (!match) return null;
+  const {heartRateBpm, speedKmh, paceSecondsPerKm} = live;
+  const values = {
+    hr: heartRateBpm === null ? "I don’t have a fresh heart-rate reading." : "Your heart rate is " + heartRateBpm + " beats per minute.",
+    speed: speedKmh === null ? "I don’t have a fresh GPS speed." : "Your speed is " + speedKmh + " kilometres per hour.",
+    pace: paceSecondsPerKm === null ? "I don’t have a current moving pace." : "Your pace is " + Math.floor(paceSecondsPerKm / 60) + " minutes " + paceSecondsPerKm % 60 + " seconds per kilometre.",
+  };
+  return [...new Set(match.slice(1).filter(Boolean).map(k => k === "heart rate" ? "hr" : k))].map(k => values[k]).join(" ");
 }
 
 export async function coachTurn(input, athlete) {
@@ -176,12 +216,9 @@ export async function coachTurn(input, athlete) {
     throw new CoachError(400, "Send one message or a short voice recording.");
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    throw new CoachError(503, "Coach service is not configured.");
-  }
-
   const w = state.workout;
   const context = {
+    live: liveReadings(input.live, w),
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
     lastStartOffer: sessionTurns.at(-1)?.answer.offeredSport || null,
     plan: state.plan,
@@ -199,11 +236,6 @@ export async function coachTurn(input, athlete) {
       distanceM: w.distanceM,
       avgHr: w.avgHr,
       peakHr: w.peakHr,
-      latestHr:
-        w.latestHr &&
-        (w.status === "finished" || Date.now() - w.latestHr.at < 15000)
-          ? w.latestHr.value
-          : null,
       hrByMinute: thin(w.hr, 25).map(([t, v]) => [
         Number(((t - w.started) / 60000).toFixed(2)),
         v,
@@ -221,8 +253,19 @@ export async function coachTurn(input, athlete) {
     : "gemini-3.1-flash-lite";
   const instructions =
     coach.personaPrompt +
-    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. Do not claim that an image was displayed in your spoken reply. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. Do not claim that an image was displayed in your spoken reply. Request a visual when it helps, and set its time window from the question. Athlete data: " +
     JSON.stringify(context);
+  const readout = quickReadout(text, context.live);
+  if (readout) {
+    return saveTurn(athlete, id, text.trim(), {
+      turnId:id, reply:readout, transcript:"", planMinutes:0, planSteps:[], reaction:"none", chart:null,
+      coachId:coach.id, coachName:coach.name, voiceId:resolvedVoice.voiceId, voiceStyle:resolvedVoice.styleId,
+    }, w?.id || null);
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    throw new CoachError(503, "Coach service is not configured.");
+  }
+
   const response = await fetch(
     "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(model) +
@@ -252,6 +295,7 @@ export async function coachTurn(input, athlete) {
           },
         ],
         generationConfig: {
+          ...(model === "gemini-3.1-flash-lite" ? {thinkingConfig:{thinkingLevel:"MINIMAL"}} : {}),
           responseMimeType: "application/json",
           responseSchema: schema,
         },
@@ -294,17 +338,18 @@ export async function coachTurn(input, athlete) {
   const visualMetric = VALID_METRICS.has(rawVisual.metric)
     ? rawVisual.metric
     : "hr_comparison";
+  const proposed = updatedPlan(turn);
+  const revision = samePlan(proposed, state.plan) ? null : proposed;
   let chart = null;
-  if (rawVisual.needed && rawVisual.savedChartId) {
+  if (!revision && rawVisual.needed && rawVisual.savedChartId) {
     if (context.savedCharts.some(c => c.id === rawVisual.savedChartId)) {
       const original = await cachedTurn(athlete, rawVisual.savedChartId);
       if (original?.chart) chart = reviseChart(original.chart, rawVisual.savedChartId, rawVisual);
     }
-  } else if (rawVisual.needed && rawVisual.metric === "session_plan") {
-    const plan = turn.planMinutes && turn.planSteps?.length
-      ? {minutes:turn.planMinutes, steps:turn.planSteps} : state.plan;
-    chart = planTimeline(plan);
-    if (chart && (process.env.F13_API_KEY || process.env.ESPRESSO_API_KEY)) {
+  } else if (revision || (rawVisual.needed && rawVisual.metric === "session_plan")) {
+    const saved = !revision && state.plan?.chartTurnId ? await cachedTurn(athlete, state.plan.chartTurnId) : null;
+    chart = saved?.chart || planTimeline(revision || state.plan);
+    if (!saved?.chart && chart && (process.env.F13_API_KEY || process.env.ESPRESSO_API_KEY)) {
       chart.artPrompt = "A small editorial running shoe illustration in burnt orange for a planned intervals chart. No text or numbers.";
       if (input.deferIllustration === true) chart.illustrationTurnId = id;
       else chart = await illustrateChart(chart);
@@ -328,24 +373,15 @@ export async function coachTurn(input, athlete) {
     turnId: id,
     reply: turn.reply.trim().slice(0, 3000),
     transcript: turn.transcript.trim().slice(0, 1500),
-    planMinutes:
-      Number.isInteger(turn.planMinutes) &&
-      turn.planMinutes >= 1 &&
-      turn.planMinutes <= 180
-        ? turn.planMinutes
-        : 0,
+    planMinutes: revision?.minutes || 0,
+    planGroups: revision?.groups,
     reaction,
     reactionClip,
     coachId: coach.id,
     coachName: coach.name,
     voiceId: resolvedVoice.voiceId,
     voiceStyle: resolvedVoice.styleId,
-    planSteps: Array.isArray(turn.planSteps)
-      ? turn.planSteps
-          .filter((x) => typeof x === "string")
-          .slice(0, 20)
-          .map((x) => x.slice(0, 250))
-      : [],
+    planSteps: revision?.steps || [],
     routeRequested: turn.routeRequested === true,
     chart,
   };

@@ -432,10 +432,10 @@ button:disabled {
 .coach-identity { display: grid; place-items: center; flex: none; position: relative; width: 48px; height: 50px; border-radius: 50%; background: transparent; padding: 0; }
 .voice-button {
   width: 44px; height: 44px; flex: none; display: grid; place-items: center;
-  padding: 0; color: var(--color-ink); background: transparent; border-radius: 50%;
+  padding: 0; color: white; background: var(--color-ink); border-radius: 50%;
 }
 .voice-button svg { width: 22px; height: 22px; }
-.voice-button .stop-glyph, .voice-button[aria-pressed="true"] .mic-glyph { display: none; }
+.voice-button .stop-glyph, .voice-button[aria-pressed="true"] .wave-glyph { display: none; }
 .voice-button[aria-pressed="true"] { color: white; background: var(--color-ink); }
 .voice-button[aria-pressed="true"] .stop-glyph { display: block; }
 .voice-button:disabled { opacity: .5; }
@@ -491,18 +491,24 @@ button:disabled {
   align-items: center;
 }
 .messages > * { grid-column: 1 / -1; min-width: 0; }
-.messages > .user-bubble { justify-self: end; }
-.messages :is(.dialogue, .coach-reply-text, .cue-lead, .thinking-turn, .prompt-pills) { position: relative; z-index: 1; }
-.cue-lead { margin: 0; font-size: 17px; line-height: 24px; letter-spacing: -.015em; overflow-wrap: anywhere; }
-.messages > .coach-turn:has(+ .figure-slot) { display: contents; }
-.messages > .coach-turn:has(+ .figure-slot) > * { grid-column: 1 / -1; }
-.messages > .coach-turn:has(+ .figure-slot) > .cue-lead { order: 1; }
-.messages > .coach-turn:has(+ .figure-slot) > .coach-reply-text,
-.messages > :is(#chat-intro, .thinking-turn, .user-bubble):has(+ .figure-slot) {
-  order: 1;
+.messages > :is(.coach-turn, #chat-intro, .thinking-turn) {
   grid-column: 1;
+  position: relative;
+  z-index: 1;
   overflow-wrap: anywhere;
 }
+.messages:has(.thinking-turn) > :is(.coach-turn, #chat-intro) { display: none; }
+.messages > .coach-turn {
+  max-height: min(36svh, 320px);
+  overflow-y: auto;
+}
+#critical-graph:empty { display: none; }
+#session-metrics { color: var(--color-ink-secondary); font-variant-numeric: tabular-nums; }
+.session-pace { margin: 0 0 3px; color: var(--color-ink); }
+.session-pace strong { font-size: clamp(44px, 12vw, 68px); letter-spacing: -.06em; line-height: 1; }
+#history-feed p { margin: 0 0 20px; line-height: 1.45; overflow-wrap: anywhere; }
+#history-feed strong { display: block; color: var(--color-ink-secondary); font-size: 12px; margin-bottom: 3px; }
+#history-feed .history-user { width: fit-content; max-width: 88%; margin-left: auto; border-radius: 16px; padding: 10px 15px; background: var(--color-surface); }
 .messages > .figure-slot {
   grid-column: 2;
   order: 1;
@@ -726,6 +732,8 @@ button:disabled {
   transition: transform 80ms linear;
 }
 
+.corner-coach:has(#conversation-motion:not([hidden])) #corner-figure { visibility: hidden; }
+.corner-coach #conversation-motion { object-fit: fill; transform: none; }
 .corner-coach video {
   z-index: 2;
 }

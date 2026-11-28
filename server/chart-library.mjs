@@ -20,10 +20,10 @@ export function reviseChart(original, parentTurnId, {color, title} = {}) {
 
 // Read supported time-based plans, including the step strings already stored
 // by older builds. A distance or an ambiguous duration stays in text form.
-export function planTimeline(plan) {
-  if (!Number.isInteger(plan?.minutes) || !Array.isArray(plan.steps)) return null;
+function legacyBlocks(steps) {
+  if (!Array.isArray(steps)) return null;
   const blocks = [];
-  for (const step of plan.steps) {
+  for (const step of steps) {
     if (typeof step !== 'string' || /\d\s*[-–]\s*\d|\d\s*(?:km|mi\b|meters|reps?\b)/i.test(step)) return null;
     const times = [...step.matchAll(/(\d+(?:\.\d+)?)\s*[- ]?\s*(minutes?|mins?|min\b|m\b|seconds?|secs?|s\b)\b/gi)];
     if (!times.length) return null;
@@ -41,8 +41,48 @@ export function planTimeline(plan) {
     if(cycle.some(b=>!b.effort || !Number.isInteger(b.seconds) || b.seconds<=0)) return null;
     for(let n=0;n<count;n++) blocks.push(...cycle);
   }
+  return blocks;
+}
+
+function timedBlocks(groups) {
+  if (!Array.isArray(groups) || !groups.length) return null;
+  const blocks = [];
+  for (const group of groups) {
+    if (!Number.isInteger(group?.repeat) || group.repeat < 1 || !Array.isArray(group.phases)
+      || !group.phases.length || blocks.length + group.repeat * group.phases.length > 160) return null;
+    if (!group.phases.every(p => Number.isInteger(p?.seconds) && p.seconds > 0
+      && ['easy', 'steady', 'hard'].includes(p.effort))) return null;
+    for (let i = 0; i < group.repeat; i++) blocks.push(...group.phases);
+  }
+  return blocks;
+}
+
+export function updatedPlan(turn) {
+  const steps = Array.isArray(turn.planSteps) ? turn.planSteps.filter(s => typeof s === 'string' && s.trim()).slice(0,20).map(s => s.slice(0,250)) : [];
+  const timed = timedBlocks(turn.planGroups);
+  const groups = timed ? turn.planGroups : null;
+  const blocks = timed || legacyBlocks(steps);
+  const seconds = blocks?.reduce((sum, block) => sum + block.seconds, 0);
+  const minutes = seconds ? Math.max(1, Math.round(seconds / 60)) : turn.planMinutes;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 || seconds > 10800) return null;
+  return {minutes, steps, ...(groups ? {groups} : {})};
+}
+
+export function samePlan(a, b) {
+  if (!a || !b || a.minutes !== b.minutes) return false;
+  const phases = plan => plan.groups ? timedBlocks(plan.groups) : legacyBlocks(plan.steps);
+  const left = phases(a), right = phases(b);
+  if (!left || !right) return JSON.stringify(a.steps) === JSON.stringify(b.steps);
+  return left.length === right.length && left.every((p,i) => p.seconds === right[i].seconds && p.effort === right[i].effort);
+}
+
+export function planTimeline(plan) {
+  if (!Number.isInteger(plan?.minutes)) return null;
+  const blocks = plan.groups ? timedBlocks(plan.groups) : legacyBlocks(plan.steps);
+  if (!blocks) return null;
   const total=blocks.reduce((sum,b)=>sum+b.seconds,0);
-  if(total<=0 || total!==plan.minutes*60) return null;
+  if(total<=0 || (plan.groups ? Math.max(1,Math.round(total/60))!==plan.minutes : total!==plan.minutes*60)) return null;
+  const endLabel = total % 60 ? Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0') : plan.minutes + ' min';
   let elapsed=0;
   const marks=blocks.map(({seconds,effort})=>{
     const height={easy:16,steady:33,hard:50}[effort];
@@ -51,6 +91,6 @@ export function planTimeline(plan) {
     return '<rect x="'+x.toFixed(2)+'" y="'+(62-height)+'" width="'+(304*seconds/total).toFixed(2)+'" height="'+height+'" fill="'+(effort==='easy'?'#c2bcb1':'#ff5a1f')+'"/>';
   }).join('');
   return {title:'Session plan',metric:'session_plan',source:'plan',subtitle:plan.steps.join(' · '),
-    svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84">'+marks+'<text x="8" y="80" font-size="11">0</text><text x="312" y="80" text-anchor="end" font-size="11">'+plan.minutes+' min</text></svg>',
+    svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84">'+marks+'<text x="8" y="80" font-size="11">0</text><text x="312" y="80" text-anchor="end" font-size="11">'+endLabel+'</text></svg>',
     illustration:null};
 }
