@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import SafariServices
 import CryptoKit
 
 @main
@@ -30,6 +31,7 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.userContentController.add(self,name:"sensors")
+        config.userContentController.add(self,name:"stravaLogin")
         #if !DEBUG
         config.userContentController.add(self,name:"liveVoice")
         #endif
@@ -85,6 +87,11 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, isBackend(message.frameInfo.request.url),
             let command=message.body as? [String:Any] else{return}
+        if message.name == "stravaLogin", presentedViewController == nil,
+           let login = URL(string: "https://www.strava.com/login") {
+            present(SFSafariViewController(url: login), animated: true)
+            return
+        }
         if message.name == "sensors" { sensors.handle(command) }
         if message.name == "liveVoice", let backend { liveVoice.handle(command, backend: backend) }
     }

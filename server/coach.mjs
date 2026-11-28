@@ -138,7 +138,10 @@ export async function coachTurn(input, athlete) {
   const existing = await cachedTurn(athlete, id);
   if (existing) return existing;
   const state = await stateFor(athlete, { forCoach: true });
-  const history = state.turns.slice(-6).flatMap((t) => [
+  const sessionTurns = Number.isFinite(input.chatStartedAt)
+    ? state.turns.filter(turn => new Date(turn.at).getTime() >= input.chatStartedAt)
+    : state.turns;
+  const history = sessionTurns.slice(-6).flatMap((t) => [
     { role: "user", text: t.message },
     { role: "model", text: t.answer.reply },
   ]);
@@ -173,7 +176,7 @@ export async function coachTurn(input, athlete) {
   const w = state.workout;
   const context = {
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
-    lastStartOffer: state.turns.at(-1)?.answer.offeredSport || null,
+    lastStartOffer: sessionTurns.at(-1)?.answer.offeredSport || null,
     plan: state.plan,
     recent: state.recent,
     weeklyKm: state.weekly,
@@ -325,7 +328,7 @@ export async function coachTurn(input, athlete) {
   };
   const utterance = (hasText ? text : turn.transcript).trim();
   const canStart = !w || w.status === "finished";
-  const offer = state.turns.at(-1)?.answer.offeredSport;
+  const offer = sessionTurns.at(-1)?.answer.offeredSport;
   const intent = turn.workoutIntent;
   let startSport = null;
   if (canStart) {

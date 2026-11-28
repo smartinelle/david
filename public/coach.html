@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=7" />
+    <link rel="stylesheet" href="coach.css?v=8" />
   </head>
   <body>
     <main class="app-frame">
@@ -190,46 +190,25 @@
           <section id="chat" class="screen chat-screen" aria-label="Chat">
             <div id="messages" class="messages" aria-live="polite">
               <p class="dialogue" id="initial-dialogue">
-                An easy run sounds good today. Ask about your heart rate, pace,
-                or your next workout.
+                What are we doing today?
               </p>
             </div>
 
+            <div class="prompt-pills" id="prompt-pills" aria-label="Conversation starters">
+              <button type="button" class="prompt-pill">Plan a run</button>
+              <button type="button" class="prompt-pill">Plan a ride</button>
+            </div>
             <div id="summary" class="end-summary" hidden></div>
           </section>
 
           <!-- DEDICATED NON-OVERLAPPING PROMPT & UNBOXED CORNER COACH LANE -->
           <div class="coach-lane" id="coach-lane">
-            <div
-              class="prompt-pills"
-              id="prompt-pills"
-              aria-label="Quick questions"
-            >
-              <button
-                type="button"
-                class="prompt-pill"
-                data-prompt="Is my heart rate higher now than normally at this time?"
-              >
-                Is my HR higher than normal?
-              </button>
-              <button
-                type="button"
-                class="prompt-pill"
-                data-prompt="How's my pace trend?"
-              >
-                How’s my pace trend?
-              </button>
-              <button
-                type="button"
-                class="prompt-pill"
-                data-prompt="I only have 20 minutes today—shorten the run."
-              >
-                Shorten to 20 min
-              </button>
-            </div>
-
             <div class="session-coach">
-              <div
+              <button type="button" class="orb" id="orb" aria-label="Start live voice session" aria-pressed="false">
+                <span class="orb-core" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="coach-identity" id="name-picker" aria-haspopup="dialog" aria-label="Choose coach">
+              <span
                 class="corner-coach"
                 id="corner-coach"
                 aria-live="off"
@@ -248,25 +227,9 @@
                   hidden
                   aria-label="Coach reaction animation"
                 ></video>
-              </div>
-              <div class="coach-caption">
-                <button
-                  type="button"
-                  class="orb"
-                  id="orb"
-                  aria-label="Start live voice session"
-                  aria-pressed="false"
-                >
-                  <span class="orb-core" aria-hidden="true"></span>
-                  <img id="portrait" src="assets/coaches/david-face.png" alt="" />
-                </button>
-                <div class="identity-meta">
-                  <h2 class="identity-name"><button type="button" id="name-picker" aria-haspopup="dialog"><span id="name">David</span> <span aria-hidden="true">⌄</span></button></h2>
-                  <p class="voice-status" id="voice-status">
-                    <span id="voice-status-text">Ready</span>
-                  </p>
-                </div>
-              </div>
+              </span>
+                <span id="name">David</span>
+              </button>
             </div>
           </div>
 
@@ -389,7 +352,7 @@
 
       <div class="sheet-scroll profile-scroll">
         <div class="profile-identity">
-          <div class="profile-monogram" aria-hidden="true">F</div>
+          <div class="profile-monogram" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="6" r="3"/><path d="M3 17c0-6 14-6 14 0"/></svg></div>
           <div>
             <strong class="profile-name">Your profile</strong>
             <p class="profile-meta">Workout history</p>
@@ -437,36 +400,22 @@
 
         <label class="conn-row">
           <span class="conn-label">Spoken replies and workout cues</span>
-          <input type="checkbox" id="spoken-replies" checked />
+          <input type="checkbox" id="spoken-replies" role="switch" checked />
         </label>
         <hr class="sheet-rule" />
 
         <div class="profile-section">
           <p class="section-label">Connections</p>
 
-          <div class="conn-row">
+          <button type="button" class="conn-row conn-row-btn" id="profile-monitor">
             <span class="conn-label">Heart rate monitor</span>
-            <span class="conn-val conn-live tabular" id="profile-watch-status"
-              >Disconnected</span
-            >
-          </div>
-
-          <div class="conn-row">
-            <span class="conn-label">Strava</span>
-            <span class="conn-val">Disconnected</span>
-          </div>
-
-          <div class="conn-row">
-            <span class="conn-label">Live voice</span>
-            <span class="conn-val" id="profile-voice-status"
-              >Checking…</span
-            >
-          </div>
-
-          <button type="button" class="conn-row conn-row-btn" id="profile-hr-demo">
-            <span class="conn-label">Heart rate monitor</span>
-            <span class="profile-row-action">Connect ›</span>
+            <span class="profile-row-action tabular" id="profile-watch-status">Connect ›</span>
           </button>
+          <a class="conn-row" id="strava-login" href="https://www.strava.com/login" target="_blank" rel="noopener noreferrer">
+            <span class="conn-label">Strava</span>
+            <span class="profile-row-action" id="strava-action">Sign in ↗</span>
+          </a>
+          <small id="strava-note" role="status">Activity sync is coming later.</small>
         </div>
       </div>
     </dialog>
@@ -665,6 +614,6 @@
     <script src="voice.js?v=7"></script>
     <script src="workout.js?v=5"></script>
     <script src="track-map.js?v=6"></script>
-    <script src="coach.js?v=7"></script>
+    <script src="coach.js?v=8"></script>
   </body>
 </html>

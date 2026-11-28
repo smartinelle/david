@@ -5,19 +5,8 @@
 (() => {
   const $ = (id) => document.getElementById(id);
 
-  // Clean natural subtitles (zero 3-adjective AI-slop strings)
-  const CLEAN_COACH_ROLES = {
-    david: "Warm, practical guidance",
-    nia: "Upbeat cadence & endurance",
-    luca: "Calm breathing & easy miles",
-    mei: "Precise splits & recovery",
-  };
-
   function coachSubtitle(coach) {
-    if (!coach) return "Running coach";
-    const key = String(coach.id || coach.name || "").toLowerCase();
-    if (CLEAN_COACH_ROLES[key]) return CLEAN_COACH_ROLES[key];
-    return coach.tagline || coach.role || "Custom coach";
+    return coach.custom ? coach.tagline || coach.role || "Custom coach" : coach.role;
   }
 
   // Fallback defaults in case /api/coaches is still loading
@@ -25,8 +14,8 @@
     {
       id: "david",
       name: "David",
-      role: "Your running coach",
-      tagline: "Your running coach",
+      role: "The straight talker",
+      tagline: "Drop your shoulders. Yep, both of them.",
       cue: "An easy run sounds good today.",
       hue: 18,
       accent: "#EA4B0A",
@@ -47,8 +36,8 @@
     {
       id: "nia",
       name: "Nia",
-      role: "Endurance coach",
-      tagline: "Endurance coach",
+      role: "Your competitive friend",
+      tagline: "Race you to the next lamppost. Loser picks the playlist.",
       cue: "Lace up—let’s build some rhythm today.",
       hue: 221,
       accent: "#2563EB",
@@ -62,8 +51,8 @@
     {
       id: "luca",
       name: "Luca",
-      role: "Trail & cadence",
-      tagline: "Trail & cadence",
+      role: "The laid-back trail guide",
+      tagline: "Still got enough breath to gossip? Perfect pace.",
       cue: "Breathe easy and let the miles come to you.",
       hue: 118,
       accent: "#4F774B",
@@ -77,8 +66,8 @@
     {
       id: "mei",
       name: "Mei",
-      role: "Splits & pace",
-      tagline: "Splits & pace",
+      role: "The splits nerd",
+      tagline: "Five seconds fast. Yes, I counted.",
       cue: "Let’s check the numbers and dial in your effort.",
       hue: 6,
       accent: "#D93829",
@@ -139,10 +128,11 @@
   let voiceState = "off"; // off | connecting | listen | reply
   let sending = false;
   let muted = localStorage.getItem("david-spoken-replies") === "off";
-  let history = [];
+  let chatGeneration = 0;
+  let chatStartedAt = Date.now();
   let minutes = 30;
   let workout = null;
-  let recap = null;
+
   let liveHr = null;
   let activePreviewKey = null;
   let selectedVibe = "Warm & direct";
@@ -214,13 +204,6 @@
     return coaches[selectedIndex] || coaches[0];
   }
 
-  function resolveVoiceName(coach) {
-    const match =
-      voiceStyles.find((s) => s.voiceId === coach?.voiceId) ||
-      voiceStyles.find((s) => s.id === coach?.voiceStyle);
-    return match?.voiceName || "Garrett";
-  }
-
   function showError(message) {
     $("coach-error").textContent = message || "";
     const dialog = document.querySelector("dialog[open]");
@@ -252,7 +235,6 @@
     onSpeakingChange(isSpeaking) {
       orb.classList.toggle("is-speaking", isSpeaking);
       cornerCoach.classList.toggle("is-speaking", isSpeaking);
-      syncVoiceStatusUI();
       if (!isSpeaking) {
         clearPreviewPlayingState();
       }
@@ -288,7 +270,6 @@
           reply: "Preparing reply",
           speaking: "Speaking",
         }[voiceState] || "";
-      syncVoiceStatusUI();
       syncControls();
     },
   };
@@ -305,31 +286,6 @@
       updatePlanCopy();
     }
     if (turn.reactionClip && turn.coachId === currentCoach().id) playReactionClip(turn.reactionClip, turn.reaction);
-  }
-
-  function syncVoiceStatusUI() {
-    const statusWrap = $("voice-status");
-    const statusText = $("voice-status-text");
-    const isSpeaking = player.isSpeaking();
-
-    if (voiceState === "connecting") {
-      statusWrap.classList.add("is-live");
-      statusText.textContent = "Connecting…";
-    } else if (isSpeaking || voiceState === "speaking") {
-      statusWrap.classList.add("is-live");
-      statusText.textContent = "Speaking";
-    } else if (voiceState === "listen") {
-      statusWrap.classList.add("is-live");
-      statusText.textContent = "Listening";
-    } else if (voiceState === "reply") {
-      statusWrap.classList.add("is-live");
-      statusText.textContent = "Thinking…";
-    } else {
-      statusWrap.classList.remove("is-live");
-      statusText.textContent = "Ready";
-    }
-
-
   }
 
   function syncControls() {
@@ -423,6 +379,7 @@
     viewSession.hidden = isHome;
     if (isHome) {
       voice.stop();
+      player.stop();
       setMonitorMenu(false);
     }
   }
@@ -435,7 +392,7 @@
     const isChat = tab === "chat";
     $("chat").hidden = !isChat;
     $("map").hidden = isChat;
-    $("prompt-pills").hidden = !isChat;
+    $("coach-lane").classList.toggle("map-mode", !isChat);
     $("composer").hidden = !isChat;
 
     if (isChat) {
@@ -545,33 +502,18 @@
     $("profile-coach-avatar").src = faceUrl;
     $("profile-coach-name").textContent = c.name;
     $("profile-coach-role").textContent = coachSubtitle(c);
-    $("profile-voice-status").textContent = records.data?.gradium
-      ? "Gradium · " + resolveVoiceName(c)
-      : records.data ? "Unavailable" : "Checking…";
-
     // Live session sync
     $("name").textContent = c.name;
+    $("name-picker").setAttribute("aria-label", c.name + ", choose coach");
     $("message").placeholder = `Message ${c.name}...`;
-    $("portrait").src = faceUrl;
     cornerFigure.src = figureUrl;
     cornerFigure.alt = `${c.name} coach character`;
-
-    if (history.length === 0) {
-      const initial = $("initial-dialogue");
-      if (initial) {
-        initial.textContent =
-          c.cue || "Ready when you are—ask about your heart rate or pace.";
-      }
-    }
 
     [...$("roster").children].forEach((card, k) => {
       card.querySelector(".choose-character").setAttribute("aria-pressed", String(k === selectedIndex));
     });
 
     if (previewReveal) {
-      orb.classList.remove("reveal");
-      void orb.offsetWidth;
-      orb.classList.add("reveal");
       $("status").textContent = `${c.name} selected`;
     }
   }
@@ -635,10 +577,7 @@
         btn.classList.remove("is-playing");
         setPreviewButtonIdle(btn, "Preview");
       });
-    document.querySelectorAll(".reply-speak-btn.is-playing").forEach((btn) => {
-      btn.classList.remove("is-playing");
-      btn.textContent = "▶ Listen";
-    });
+
   }
 
   async function toggleVoicePreview({
@@ -671,6 +610,7 @@
       $("picker-preview-status").textContent = "Voice preview unavailable. Tap to retry.";
     }
     if (activePreviewKey === key) {
+      if (video) { video.pause(); video.hidden = true; }
       button.classList.remove("is-playing");
       setPreviewButtonIdle(button, idleLabel);
       activePreviewKey = null;
@@ -732,6 +672,12 @@
       tagEl.textContent = coachSubtitle(c);
 
       meta.append(nameEl, tagEl);
+      if (!c.custom && c.tagline) {
+        const quote = document.createElement("p");
+        quote.className = "coach-card-quote";
+        quote.textContent = "“" + c.tagline + "”";
+        meta.append(quote);
+      }
 
       const previewBtn = document.createElement("button");
       previewBtn.type = "button";
@@ -739,7 +685,7 @@
       setPreviewButtonIdle(previewBtn, "Hear voice");
       previewBtn.setAttribute(
         "aria-label",
-        `Preview ${c.name}'s Gradium voice`,
+        `Preview ${c.name}'s voice`,
       );
       previewBtn.onclick = (e) => {
         e.stopPropagation();
@@ -750,7 +696,7 @@
           playingLabel: "Playing",
           idleLabel: "Hear voice",
           payload: {
-            previewAsset: Object.hasOwn(CLEAN_COACH_ROLES, c.id) ? "assets/coaches/" + c.id + "-preview.mp3" : undefined,
+            previewAsset: FALLBACK_COACHES.some(preset => preset.id === c.id) ? "assets/coaches/" + c.id + "-preview.mp3?v=2" : undefined,
             coach: c.id,
             voiceId: c.voiceId,
             style: c.voiceStyle,
@@ -962,7 +908,43 @@
     }
   }
 
+  function freshChat() {
+    chatGeneration++;
+    chatStartedAt = Date.now();
+    const greeting = document.createElement("p");
+    greeting.className = "dialogue";
+    greeting.id = "initial-dialogue";
+    $("messages").replaceChildren(greeting);
+    $("summary").hidden = true;
+    $("message").value = "";
+    syncControls();
+    updateStarters();
+  }
+
+  function updateStarters() {
+    const pills = $("prompt-pills");
+    const welcome = $("initial-dialogue");
+    if (!welcome) { pills.hidden = true; return; }
+    const paused = workout?.status === "paused";
+    welcome.textContent = workout
+      ? (paused ? "Taking a breather. How did that feel?" : "How’s the effort feeling?")
+      : "What are we doing today?";
+    const prompts = workout
+      ? [paused ? "Review the workout so far" : "How’s my pace?", liveHr ? "Check my heart rate" : "How far have I gone?"]
+      : ["Plan a run", "Plan a ride"];
+    if (!$("summary").hidden) {
+      welcome.textContent = "How did that workout feel?";
+      prompts.splice(0, 2, "Review my workout", "Plan my next session");
+    }
+    pills.hidden = false;
+    [...pills.children].forEach((button, i) => {
+      if (button.textContent !== prompts[i]) button.textContent = prompts[i];
+    });
+  }
+
   function appendUserBubble(text) {
+    $("initial-dialogue")?.remove();
+    $("prompt-pills").hidden = true;
     const p = document.createElement("p");
     p.className = "user-bubble";
     p.textContent = text;
@@ -1044,39 +1026,6 @@
       }
     }
 
-    const actions = document.createElement("div");
-    actions.className = "reply-actions";
-    const speakBtn = document.createElement("button");
-    speakBtn.type = "button";
-    speakBtn.className = "reply-speak-btn";
-    speakBtn.textContent = "▶ Listen";
-    const replyKey = `reply:${Date.now()}:${Math.random()}`;
-    speakBtn.onclick = async () => {
-      player.unlock();
-      if (activePreviewKey === replyKey && player.isSpeaking()) {
-        player.stop();
-        clearPreviewPlayingState();
-        return;
-      }
-      clearPreviewPlayingState();
-      activePreviewKey = replyKey;
-      speakBtn.classList.add("is-playing");
-      speakBtn.textContent = "■ Stop";
-      await player.speak({
-        text: turn.reply,
-        voiceId: turn.voiceId || currentCoach().voiceId,
-        style: turn.voiceStyle || currentCoach().voiceStyle,
-        coach: turn.coachId || currentCoach().id,
-      });
-      if (activePreviewKey === replyKey) {
-        speakBtn.classList.remove("is-playing");
-        speakBtn.textContent = "▶ Listen";
-        activePreviewKey = null;
-      }
-    };
-    actions.append(speakBtn);
-    wrap.append(actions);
-
     $("messages").append(wrap);
     scrollChatToBottom();
   }
@@ -1124,6 +1073,7 @@
       setMonitorMenu(false);
     }
 
+    const generation = chatGeneration;
     let optimisticShown = false;
     if (input.text) {
       appendUserBubble(input.text);
@@ -1142,6 +1092,7 @@
           coach: coach.id,
           deferIllustration: true,
           selectedSport: $("sport").value,
+          chatStartedAt,
           turnId: crypto.randomUUID(),
         }),
         signal,
@@ -1154,6 +1105,10 @@
 
       thinkingEl.remove();
 
+      if (generation !== chatGeneration) {
+        if (turn.startedWorkout) await records.refresh();
+        return turn;
+      }
       const message = input.text || turn.transcript || "(Voice message)";
       if (!optimisticShown) {
         appendUserBubble(message);
@@ -1162,12 +1117,6 @@
       if (turn.turnId) displayedTurns.add(turn.turnId);
       appendCoachTurn(turn);
       if (turn.startedWorkout) openStartedWorkout();
-
-      history = [
-        ...history,
-        { role: "user", text: message },
-        { role: "model", text: turn.reply },
-      ].slice(-12);
 
       if (turn.planMinutes && !workout) {
         minutes = turn.planMinutes;
@@ -1258,8 +1207,7 @@
       coaches.push(data.coach);
       renderRoster();
       const newIndex = coaches.length - 1;
-      history = [];
-      $("messages").replaceChildren();
+      freshChat();
       selectCoach(newIndex, { previewReveal: true });
 
       nameInput.value = "";
@@ -1303,6 +1251,7 @@
   // EVENT WIRING: NAVIGATION, SHEETS, VOICE, COMPOSER, WORKOUT
   // =========================================================================
   $("home-start").onclick = () => {
+    if (!workout) freshChat();
     player.unlock();
     showView("session");
     showTab("chat");
@@ -1344,7 +1293,27 @@
   $("profile-change-coach").onclick = openPicker;
   $("profile-create-coach").onclick = () => openCreate("profile");
 
-  $("profile-hr-demo").onclick = () => {
+  const stravaLink = $("strava-login");
+  const stravaBrowser = window.webkit?.messageHandlers?.stravaLogin;
+  if (stravaBrowser) {
+    stravaLink.onclick = event => {
+      event.preventDefault();
+      stravaBrowser.postMessage({});
+    };
+  } else if (hasSensors) {
+    $("strava-action").textContent = "Copy sign-in link";
+    stravaLink.onclick = async event => {
+      event.preventDefault();
+      try {
+        await navigator.clipboard.writeText(stravaLink.href);
+        $("strava-note").textContent = "Link copied. Paste it into Safari to sign in.";
+      } catch {
+        $("strava-note").textContent = "Open www.strava.com/login in Safari.";
+      }
+    };
+  }
+
+  $("profile-monitor").onclick = () => {
     profileSheet.close();
     showView("session");
     showTab("chat");
@@ -1427,7 +1396,7 @@
 
   document.querySelectorAll(".prompt-pill").forEach((pill) => {
     pill.onclick = async () => {
-      const prompt = pill.dataset.prompt;
+      const prompt = pill.textContent;
       if (!prompt || sending || voiceState !== "off") return;
       try {
         await sendTurn({ text: prompt });
@@ -1505,11 +1474,11 @@
     $("bpm").textContent = liveHr ?? "—";
     $("sensor-status").textContent = hasSensors ? monitorStatus : sensorBuildHint;
     $("pair-hr").hidden = !hasSensors || connected;
-    $("profile-hr-demo").hidden = connected;
-    $("profile-watch-status").textContent = monitorStatus;
-    $("profile-voice-status").textContent = data.gradium
-      ? "Gradium · " + resolveVoiceName(currentCoach())
-      : "Unavailable";
+    const monitorRow = $("profile-monitor");
+    monitorRow.disabled = connected;
+    const profileStatus = $("profile-watch-status");
+    profileStatus.classList.toggle("conn-live", connected);
+    profileStatus.textContent = connected ? (liveHr ? liveHr + " bpm" : "Connected") : "Connect ›";
     plannedRoute = sensor.route;
     if (workout) $("sport").value = w.sport;
     const ride = $("sport").value === "ride";
@@ -1602,6 +1571,7 @@
     if (!restored) {
       restored = true;
       for (const t of data.turns) {
+        if (!workout || t.workout_id !== workout.id) continue;
         if (t.answer.turnId && displayedTurns.has(t.answer.turnId)) continue;
         if (t.answer.turnId) displayedTurns.add(t.answer.turnId);
         appendUserBubble(t.message);
@@ -1613,7 +1583,6 @@
       " km in 7 days";
     if (w?.status === "finished" && lastFinished !== w.id) {
       lastFinished = w.id;
-      recap = w;
       $("summary").textContent =
         (w.sport === "ride" ? "Ride" : "Run") +
         " recap · " +
@@ -1622,8 +1591,9 @@
           ? " · " + (w.distanceM / 1000).toFixed(2) + " km"
           : "") +
         (w.avgHr ? " · " + w.avgHr + " bpm average" : "");
-      $("summary").hidden = false;
+      $("summary").hidden = w.changed < chatStartedAt;
     } else if (workout) $("summary").hidden = true;
+    updateStarters();
   }
   const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
   window.addEventListener("resize", () => records.render());
@@ -1657,7 +1627,6 @@
   renderVoiceStyles();
   selectCoach(selectedIndex, { previewReveal: false });
   updatePlanCopy();
-  syncVoiceStatusUI();
   syncControls();
   loadCoaches();
   records.refresh().catch((e) => showError(e.message));

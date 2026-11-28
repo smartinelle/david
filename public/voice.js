@@ -176,7 +176,7 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
       if (error?.name === "AbortError" || jobId !== activeJobId) {
         return { source: "aborted" };
       }
-      onError?.("Gradium audio couldn’t play. Tap Listen to retry.");
+      onError?.("Audio couldn’t play.");
       return { source: "unavailable" };
     } finally {
       if (signal) signal.removeEventListener("abort", onExternalAbort);

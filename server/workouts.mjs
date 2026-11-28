@@ -87,8 +87,8 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
   const [turns, workouts, plan, days] = await Promise.all([
     pool.query(
       forCoach
-        ? "SELECT message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
-        : "SELECT message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
+        ? "SELECT at,message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
+        : "SELECT workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
       [athlete],
     ),
     pool.query(

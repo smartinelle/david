@@ -40,6 +40,7 @@ const types = {
   webp: "image/webp",
   svg: "image/svg+xml",
   mp4: "video/mp4",
+  mp3: "audio/mpeg",
   webm: "video/webm",
   mov: "video/quicktime",
   woff2: "font/woff2",

@@ -33,8 +33,8 @@ Character: Nia — match the character labeled "Nia" in the top-left cell of the
   {
     id: "luca",
     figurePrompt: `${SHARED_STYLE}
-Character: Luca — match the character labeled "Luca" in the top-center cell of the second reference image, rendered in the exact same vinyl sculpting, proportions, and studio lighting as the first reference image (David). Calm Mediterranean male trail running coach, warm olive skin, sculpted dark brown curls and light trimmed stubble, gentle reassuring smile, sage-moss technical trail running vest over athletic shoulders, cream running shorts, and muted olive-gray trail shoes. Standing facing forward in a calm, grounded stance on seamless warm ivory (#FCFBF7).`,
-    facePrompt: `Tight square 1:1 studio headshot portrait of the exact collectible vinyl figure shown in the attached image (Luca: sculpted dark curls, light stubble, calm reassuring smile, hint of sage trail vest collar at bottom edge). Centered face filling most of the frame cleanly with slight headroom, on a completely flat seamless warm ivory (#FCFBF7) studio background. Identical satin-matte vinyl material, colors, and lighting. NO text, NO borders.`,
+Character: Luca is an original, young adult white male trail runner with fair freckled skin, tousled copper hair, a short ginger beard and a lopsided grin. Loose shoulders and relaxed hands, like someone who would happily stop to point out a fox. Match David's proportions and vinyl finish in the first image. Keep Luca's original sage-green technical trail vest, cream running shorts and olive-gray trail shoes from the second reference. Full body, front-facing, on seamless warm ivory (#FCFBF7).`,
+    facePrompt: `Tight square 1:1 studio headshot portrait of the exact collectible vinyl figure shown in the attached image (Luca: same fair freckled face, tousled copper hair, short ginger beard and lopsided grin; sage-green vest collar at the bottom edge). Centered face filling most of the frame cleanly with slight headroom, on a completely flat seamless warm ivory (#FCFBF7) studio background. Identical satin-matte vinyl material, colors, and lighting. NO text, NO borders.`,
   },
   {
     id: "mei",
