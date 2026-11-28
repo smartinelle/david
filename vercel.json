@@ -1,0 +1,15 @@
+{
+  "outputDirectory": "public",
+  "functions": {
+    "api/turn.js": {
+      "maxDuration": 40
+    }
+  },
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/api/access",
+      "permanent": false
+    }
+  ]
+}

@@ -38,7 +38,7 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
             web.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
-        retry.setTitle("Reconnect to David on your Mac", for: .normal)
+        retry.setTitle("Reconnect to David", for: .normal)
         retry.addTarget(self, action: #selector(connect), for: .touchUpInside)
         retry.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(retry)
@@ -46,6 +46,7 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
             retry.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             retry.centerYAnchor.constraint(equalTo: view.centerYAnchor)
         ])
+        #if DEBUG
         if let path = Bundle.main.url(forResource: "DevConfig", withExtension: "plist"),
            let data = try? Data(contentsOf: path),
            let values = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String] {
@@ -53,17 +54,22 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
             pin = values["certificateSHA256"] ?? ""
             pairing = values["pairing"] ?? ""
         }
+        #else
+        backend = URL(string: "https://david-run-coach.vercel.app/")
+        #endif
         connect()
     }
 
     @objc private func connect() {
-        guard let url = backend, url.scheme == "https", !pairing.isEmpty else {
+        guard let url = backend, url.scheme == "https" else {
             retry.setTitle("Prepare the phone build on your Mac.", for: .normal)
             return
         }
         retry.isHidden = true
         var request = URLRequest(url: url)
+        #if DEBUG
         request.setValue("Bearer " + pairing, forHTTPHeaderField: "Authorization")
+        #endif
         web.load(request)
     }
 
@@ -79,6 +85,7 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        #if DEBUG
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               space.host == backend?.host, space.port == backend?.port,
@@ -92,12 +99,15 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let matches = digest.map { String(format: "%02x", $0) }.joined() == pin
         completionHandler(matches ? .useCredential : .cancelAuthenticationChallenge,
                           matches ? URLCredential(trust: trust) : nil)
+        #else
+        completionHandler(.performDefaultHandling, nil)
+        #endif
     }
 
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
-        let local = origin.protocol == "https" && origin.host == backend?.host && origin.port == backend?.port
+        let local = origin.protocol == "https" && origin.host == backend?.host && (origin.port == (backend?.port ?? 443) || (origin.port == 0 && backend?.port == nil))
         decisionHandler(local && frame.isMainFrame && type == .microphone ? .prompt : .deny)
     }
 

@@ -1,0 +1,11 @@
+.git
+.gitignore
+.env*
+.local
+.vercel
+ios
+design
+scripts
+README.md
+dev.mjs
+node_modules

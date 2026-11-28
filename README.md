@@ -20,7 +20,13 @@ The development app uses a small native WebKit host for the shared interface. Th
 2. Run `npm run phone`. Open `ios/David.xcodeproj` in Xcode, select your development team, choose your paired iPhone and run the David scheme. On first launch, allow Local Network access. On the first voice turn, allow microphone access.
 3. Ask “I have 15 minutes, what should I run?” by text or voice. A spoken turn goes to the Mac and then Gemini. The iPhone reads the reply, and the orb stays active for the next turn. Locking the screen or leaving the app ends microphone capture.
 
-Conversation history is kept in the open page and cleared on reload. The phone build is for development on a local network. TestFlight distribution would need a hosted backend and per-tester authentication.
+Conversation history is kept in the open page and cleared on reload. The phone build is for development on a local network. Release builds use the hosted backend and a private tester code.
+
+## External beta
+
+The TestFlight Release configuration opens [the hosted coach](https://david-run-coach.vercel.app/) with standard HTTPS. Debug builds continue to use the paired Mac. The Release archive excludes local pairing credentials.
+
+Each invited tester receives a separate random access code. Vercel stores SHA-256 digests in the sensitive `BETA_CODE_HASHES` variable, as a comma-separated list of hex digests. The login exchanges the code for a secure, HTTP-only cookie. Remove a tester’s digest and redeploy to revoke access. The Gemini key is a separate sensitive production variable.
 
 ## Working together
 
