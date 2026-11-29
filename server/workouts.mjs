@@ -469,7 +469,9 @@ export async function storePersona(athlete, profile, image, limit) {
   await init();
   await transaction(async c => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
-    const {rows} = await c.query("SELECT count(*)::int AS n FROM david_personas WHERE athlete=$1", [athlete]);
+    const {rows} = await c.query("SELECT count(*)::int AS n, bool_or(id=$2) AS stored FROM david_personas WHERE athlete=$1", [athlete, profile.id]);
+    // A retried request stores its coach once.
+    if (rows[0].stored) return;
     if (rows[0].n >= limit) throw problem(429, "Your coach roster is full.");
     await c.query("INSERT INTO david_personas(athlete,id,profile,mime,portrait) VALUES($1,$2,$3,$4,$5)", [athlete,profile.id,profile,image.mime,image.bytes]);
   });
