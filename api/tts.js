@@ -24,7 +24,15 @@ export default async function tts(req, res) {
     const check = validatePlainJsonBody(req, 50_000);
     if (!check.ok) return res.status(check.status).json({ error: check.error });
     const input = check.body;
+    // The browser cancels a reply's audio when a newer reply or End comes:
+    // stop the synthesis too, so it frees its upstream slot and this limit.
+    const disconnected = new AbortController();
+    res.on("close", () => {
+      disconnected.abort();
+      limit.release();
+    });
     const request = {
+      signal: disconnected.signal,
       text: input.text,
       voiceId: input.voiceId,
       style: input.style || input.voiceStyle,
@@ -34,9 +42,7 @@ export default async function tts(req, res) {
     };
     if (input.stream === true) {
       // Raw PCM streamed as it is synthesized: the browser starts playing at the first bytes.
-      const disconnected = new AbortController();
-      res.on("close", () => disconnected.abort());
-      const streamed = await streamSpeech({ ...request, signal: disconnected.signal });
+      const streamed = await streamSpeech(request);
       return await pipeSpeech(streamed, res);
     }
     const result = await synthesizeSpeech(request);

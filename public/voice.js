@@ -436,7 +436,9 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
       if (voiceIsAbort(error) || jobId !== activeJobId || controller.signal.aborted) {
         return { source: "aborted" };
       }
-      onError?.(voiceIsApiError(error) ? error.message : "Couldn’t play the reply.");
+      // The reply is already in the chat; a missing voice for it is not an error
+      // the runner has to act on, so nothing is shown and the voice loop goes on.
+      console.info("Voice: reply not spoken", error?.status || error?.message || "");
       return { source: "unavailable" };
     } finally {
       if (signal) signal.removeEventListener("abort", onExternalAbort);

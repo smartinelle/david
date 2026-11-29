@@ -255,7 +255,14 @@ async function handle(request, response) {
       }
       try {
         const input = await readJsonBody(request, 50_000);
+        // A cancelled reply stops its synthesis and frees its slots (see api/tts.js).
+        const disconnected = new AbortController();
+        response.on("close", () => {
+          disconnected.abort();
+          limit.release();
+        });
         const speech = {
+          signal: disconnected.signal,
           text: input.text,
           voiceId: input.voiceId,
           style: input.style || input.voiceStyle,
@@ -263,9 +270,7 @@ async function handle(request, response) {
           outputFormat: input.format || input.outputFormat || "wav",
         };
         if (input.stream === true) {
-          const disconnected = new AbortController();
-          response.on("close", () => disconnected.abort());
-          return await pipeSpeech(await streamSpeech({ ...speech, signal: disconnected.signal }), response);
+          return await pipeSpeech(await streamSpeech(speech), response);
         }
         const result = await synthesizeSpeech(speech);
         response.writeHead(200, {

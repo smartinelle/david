@@ -292,10 +292,10 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
             } catch let failed as RequestFailure where failed.status == 401 {
                 throw failed
             } catch {
-                // The reply is already on screen; keep the conversation going without its audio.
+                // The reply is already on screen; keep the conversation going without its
+                // audio and without an error under a good answer (same as the web page).
                 guard id == generation else { return }
                 player = nil
-                emit(["type":"error","message":"Couldn’t play the reply."])
                 setState("listen")
             }
     }
