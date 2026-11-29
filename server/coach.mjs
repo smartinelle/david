@@ -97,7 +97,7 @@ const schema = {
         needed: {
           type: "BOOLEAN",
           description:
-            "True when asked to show the plan, visualize intervals, recall or edit a saved chart. Otherwise true when the runner explicitly asks for a chart/graph OR asks a question about their heart rate, speed or weekly distance over time. Must be FALSE for greetings, casual check-ins, or casual planning without a visual request.",
+            "True ONLY when the runner explicitly asks for a chart/graph/visual, asks to recall or edit a saved chart, asks to show or visualize the session plan/intervals, or asks about a heart rate, speed/pace, or weekly distance trend. Must be FALSE for greetings, casual check-ins, simple live-value questions, incomplete/garbled fragments, or anything without a visual/trend request.",
         },
         savedChartId: {type:"STRING", description:"For a request to reopen or restyle a saved graph, copy its exact id from savedCharts. Omit for a newly measured or planned graph."},
         color: {type:"STRING", enum:chartColors, description:"Series color, only when requested."},
@@ -309,7 +309,7 @@ export async function coachTurn(input, athlete) {
     : "gemini-3.1-flash-lite";
   const instructions =
     coach.personaPrompt +
-    " Reply in the athlete’s language in one to three sentences, at most " + MAX_REPLY_CHARS + " characters. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Speeds are in kilometres per hour with one decimal. There is no training history beyond the recorded workouts supplied here. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. chartsWithData says which graphs have recorded data; if the requested one has none, say it hasn’t been recorded yet. Never say in your reply that a chart, graph or image is shown, displayed or below; the app adds a graph beside your reply only when there is data for it. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    " Reply in the athlete’s language in one to three sentences, at most " + MAX_REPLY_CHARS + " characters. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Speeds are in kilometres per hour with one decimal. There is no training history beyond the recorded workouts supplied here. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. While workout.status is active or paused, NEVER ask if they want to start a workout and keep workoutIntent none. If the message is an incomplete or garbled voice fragment with no clear request, briefly ask the athlete to repeat themselves in one short sentence without volunteering heart rate, speed, or plans, with visual.needed false, planMinutes 0, and workoutIntent none. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. chartsWithData says which graphs have recorded data; if the requested one has none, say it hasn’t been recorded yet. Never say in your reply that a chart, graph or image is shown, displayed or below; the app adds a graph beside your reply only when there is data for it. Only set visual.needed true when the athlete explicitly asks for a chart/graph/visual or asks about a trend, splits, weekly distance, or session plan, and set its time window from the question. Athlete data: " +
     JSON.stringify(context);
 
   let response;
@@ -390,16 +390,19 @@ export async function coachTurn(input, athlete) {
   const askedText = (hasText ? text : turn.transcript || "").toLowerCase();
   const pointsBack = /\b(again|previous|earlier|last (chart|graph)|that (chart|graph|one)|same (chart|graph)|reopen|re-open|colou?r|restyle|rename|bigger|smaller|title)\b/.test(askedText);
   if (!pointsBack) delete rawVisual.savedChartId;
+  const wantsVisual = /\b(chart|graph|plot|visual|diagram|show|diagramm|grafik|kurve|zeig)\b/i.test(askedText);
+  const wantsMetricVisual = wantsVisual || /\b(heart ?rate|hr|bpm|puls|herzfrequenz|pace|speed|tempo|geschwindigkeit|split|splits|distance|far|km|kilomet|mile|week|weekly|woche|strecke|trend|progress|recap|summary)\b/i.test(askedText);
+  const wantsPlanVisual = wantsVisual || /\b(plan|interval|intervals|session|workout|stride|strides|rep|reps|set|sets|training)\b/i.test(askedText);
   if (!revision && rawVisual.needed && rawVisual.savedChartId) {
     // An unknown id never falls back to a different chart.
     if (savedCharts.some(c => c.id === rawVisual.savedChartId)) {
       const original = await cachedTurn(athlete, rawVisual.savedChartId);
       if (original?.chart) chart = reviseChart(original.chart, rawVisual.savedChartId, rawVisual);
     }
-  } else if (revision || (rawVisual.needed && rawVisual.metric === "session_plan")) {
+  } else if (revision || (rawVisual.needed && rawVisual.metric === "session_plan" && wantsPlanVisual)) {
     const saved = !revision && state.plan?.chartTurnId ? await cachedTurn(athlete, state.plan.chartTurnId) : null;
     chart = saved?.chart || planTimeline(revision || state.plan);
-  } else if (rawVisual.needed && VALID_METRICS.has(rawVisual.metric)) {
+  } else if (rawVisual.needed && VALID_METRICS.has(rawVisual.metric) && wantsMetricVisual) {
     // An unknown metric gets no chart rather than a substitute one.
     chart = await rideChart(
         rawVisual.metric,

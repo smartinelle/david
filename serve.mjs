@@ -33,7 +33,10 @@ app.use((req, res, next) => {
 });
 
 app.get("/healthz", (_req, res) => res.type("text").send("OK"));
-app.all("/", (_req, res) => res.redirect(307, "/api/access"));
+app.all("/", (_req, res) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  res.redirect(307, "/api/access");
+});
 app.all("/api/access",
   express.urlencoded({ extended: false, limit: 4096, inflate: false }),
   express.json({ limit: 4096, inflate: false }),
@@ -53,6 +56,9 @@ app.use("/api", notFound);
 app.use(express.static(fileURLToPath(new URL("./public/", import.meta.url)), {
   index: false,
   redirect: false,
+  setHeaders(res, filePath) {
+    if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-store");
+  },
 }));
 app.use(notFound);
 app.use((error, _req, res, next) => {

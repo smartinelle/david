@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS david_workouts (
 ALTER TABLE david_workouts ADD COLUMN IF NOT EXISTS scene text;
 CREATE TABLE IF NOT EXISTS david_scene_art (scene text PRIMARY KEY, svg text NOT NULL);
 CREATE TABLE IF NOT EXISTS david_next_scene (athlete text PRIMARY KEY, scene text NOT NULL);
+CREATE TABLE IF NOT EXISTS david_chat_reset (athlete text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now());
 CREATE UNIQUE INDEX IF NOT EXISTS david_active ON david_workouts(athlete) WHERE status <> 'finished';
 CREATE TABLE IF NOT EXISTS david_samples (
   athlete text NOT NULL, workout uuid NOT NULL, id uuid NOT NULL, at timestamptz NOT NULL,
@@ -104,7 +105,10 @@ async function planFor(c, athlete, chatStartedAt = null) {
   const since = Math.min(Date.now() - PLAN_WINDOW_MS, Number.isFinite(chatStartedAt) ? chatStartedAt : Infinity);
   const { rows } = await c.query(
     `SELECT answer FROM david_turns WHERE athlete=$1 AND (answer->>'planMinutes')::int > 0
-     AND at >= to_timestamp($2::double precision / 1000) ORDER BY at DESC LIMIT 1`,
+     AND at >= GREATEST(
+       to_timestamp($2::double precision / 1000),
+       coalesce((SELECT at FROM david_chat_reset WHERE athlete=$1), '-infinity'::timestamptz)
+     ) ORDER BY at DESC LIMIT 1`,
     [athlete, since],
   );
   const a = rows[0]?.answer;
@@ -120,7 +124,9 @@ export async function stateFor(athlete, { forCoach = false, chatStartedAt = null
   await init();
   const [turns, workouts, plan, days, preference, completed] = await Promise.all([
     forCoach ? null : pool.query(
-      "SELECT at,workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 40",
+      `SELECT at,workout_id,message,answer FROM david_turns WHERE athlete=$1
+       AND at >= coalesce((SELECT at FROM david_chat_reset WHERE athlete=$1), '-infinity'::timestamptz)
+       ORDER BY at DESC LIMIT 40`,
       [athlete],
     ),
     pool.query(
@@ -319,6 +325,16 @@ const workoutStatus = row => ({
 export async function changeWorkout(athlete, input) {
   await init();
   if (!input || typeof input !== "object") throw problem(400, "Unknown workout action.");
+  if (input.action === "reset_chat") {
+    return transaction(async (c) => {
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
+      const { rows } = await c.query(
+        "INSERT INTO david_chat_reset(athlete, at) VALUES($1, clock_timestamp()) ON CONFLICT(athlete) DO UPDATE SET at=excluded.at RETURNING at",
+        [athlete],
+      );
+      return { saved: true, resetAt: rows[0].at.getTime() };
+    });
+  }
   const id = input.action === "scene" && input.id == null ? null : uuid(input.id);
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
@@ -405,6 +421,7 @@ export async function chatHistory(athlete, coachId, since = null, limit = 6) {
   const { rows } = await pool.query(
     `SELECT at,message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer
      FROM david_turns WHERE athlete=$1 AND answer->>'coachId'=$2
+     AND at >= coalesce((SELECT at FROM david_chat_reset WHERE athlete=$1), '-infinity'::timestamptz)
      AND ($3::double precision IS NULL OR at >= to_timestamp($3::double precision / 1000))
      ORDER BY at DESC LIMIT $4`,
     [athlete, coachId, Number.isFinite(since) ? since : null, limit],

@@ -17,6 +17,10 @@
     get(key) { try { return localStorage.getItem(key); } catch { return null; } },
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
   };
+  const sessionStore = {
+    get(key) { try { return sessionStorage.getItem(key); } catch { return null; } },
+    set(key, value) { try { sessionStorage.setItem(key, value); } catch { /* private mode */ } },
+  };
 
   // Custom coach figures are generated on a light studio backdrop, not as a
   // cutout. Lift the figure off it once per image: flood-fill the backdrop from
@@ -275,11 +279,11 @@
 
   function restoreChatStart() {
     try {
-      const saved = JSON.parse(store.get("david-chat") || "null");
+      const saved = JSON.parse(sessionStore.get("david-chat") || "null");
       if (saved?.coach === preferredCoach && Number.isFinite(saved.startedAt)) return saved.startedAt;
     } catch { /* fall through */ }
     const now = Date.now();
-    store.set("david-chat", JSON.stringify({ coach: preferredCoach, startedAt: now }));
+    sessionStore.set("david-chat", JSON.stringify({ coach: preferredCoach, startedAt: now }));
     return now;
   }
   const currentCoach = () => coaches[selectedIndex] || coaches[0];
@@ -294,14 +298,56 @@
   // What the runner said, on the live screen: live while they talk, then the
   // final transcript until the coach answers. Only during a workout.
   let heardFor = null;
-  function showHeard(text) {
+  let pendingSport = null;
+  let liveAwaitingReply = false;
+  let chatHearing = false;
+  function showHeard(text, { placeholder = false } = {}) {
     const words = String(text || "").trim();
     if (!workout || !words) return;
     const heard = $("live-heard");
     heardFor = workout.id;
     if (heard.textContent !== words) heard.textContent = words;
     heard.hidden = false;
+    heard.classList.toggle("is-placeholder", Boolean(placeholder));
     heard.classList.remove("is-answered");
+  }
+
+  function showChatHeard(text, { placeholder = false } = {}) {
+    const words = String(text || "").trim();
+    if (!words) return;
+    chatHearing = true;
+    if (app.dataset.mode !== "chat" && workout) return;
+    hideGreeting();
+    let draft = $("chat-heard");
+    if (!draft) {
+      draft = document.createElement("p");
+      draft.id = "chat-heard";
+      draft.className = "msg-user is-draft is-new";
+      const thinkingEl = $("thinking");
+      if (thinkingEl) thinkingEl.before(draft);
+      else thread.append(draft);
+    }
+    if (draft.textContent !== words) draft.textContent = words;
+    draft.classList.toggle("is-placeholder", Boolean(placeholder));
+    scrollThread(true);
+    syncControls();
+  }
+
+  function clearChatHeard({ restoreHome = false } = {}) {
+    chatHearing = false;
+    const draft = $("chat-heard");
+    if (draft) {
+      draft.remove();
+      if (restoreHome && !hasConversation() && app.dataset.mode === "chat" && app.dataset.home === "off") {
+        showHome();
+      }
+    }
+  }
+
+  function syncLiveThinking() {
+    const el = $("live-thinking");
+    if (!el) return;
+    el.hidden = !(workout && liveAwaitingReply);
   }
 
   function announce(text) {
@@ -331,7 +377,7 @@
   const shownTranscripts = new Set();
   const voiceOptions = {
     coach: () => currentCoach().id,
-    sport: () => workout?.sport || "run",
+    sport: () => workout?.sport || pendingSport || "run",
     chatStartedAt: () => chatStartedAt,
     onSavedTurn: showSavedTurn,
     player,
@@ -340,7 +386,14 @@
     onAmplitude: setAmplitude,
     onUserSpeech(text) {
       showError("");
-      showHeard(text);
+      const words = String(text || "").trim();
+      if (words) {
+        showHeard(words);
+        showChatHeard(words);
+      } else {
+        showHeard("Hearing you…", { placeholder: true });
+        showChatHeard("Hearing you…", { placeholder: true });
+      }
     },
     // Native voice: the final transcript arrives before the coach's answer.
     onTranscript(message, id) {
@@ -356,6 +409,16 @@
         if (voiceState === "reply" && !$("thinking")) showThinking();
         else if (voiceState !== "reply") $("thinking")?.remove();
       }
+      if ((voiceState === "off" || voiceState === "listen") && $("live-heard").classList.contains("is-placeholder")) {
+        $("live-heard").hidden = true;
+        $("live-heard").classList.remove("is-placeholder");
+      }
+      if (voiceState === "off" || voiceState === "listen") {
+        clearChatHeard({ restoreHome: true });
+      }
+      liveAwaitingReply = voiceState === "reply" || sending;
+      syncLiveThinking();
+      renderLiveCaption();
       announce({ off: "Voice off", connecting: "Connecting microphone", listen: "Listening", reply: "Thinking", speaking: "Speaking" }[voiceState] || "");
       syncControls();
       renderLiveFigure();
@@ -371,7 +434,25 @@
   function voiceWord() {
     const name = currentCoach().name;
     if (speaking() && voiceState !== "off") return name + " is speaking";
+    if (voiceState === "listen" && chatHearing) return "Hearing you…";
     return { connecting: "Connecting…", listen: "Listening", reply: name + " is thinking", speaking: name + " is speaking" }[voiceState] || "";
+  }
+
+  function startVoiceInGesture() {
+    if (voiceState !== "off" || sending) return;
+    player.unlock();
+    try {
+      if (nativeVoice) {
+        player.suspend().then(() => {
+          if (voiceState === "off") voice.start();
+        }).catch((error) => showError(error?.message || "Could not start voice."));
+      } else {
+        player.stop();
+        Promise.resolve(voice.start()).catch((error) => showError(error?.message || "Could not start voice."));
+      }
+    } catch (error) {
+      showError(error?.message || "Could not start voice.");
+    }
   }
 
   function toggleVoice() {
@@ -380,10 +461,7 @@
       voice.stop();
       return;
     }
-    if (sending) return;
-    player.unlock();
-    if (nativeVoice) player.suspend().then(() => { if (voiceState === "off") voice.start(); });
-    else { player.stop(); voice.start(); }
+    startVoiceInGesture();
   }
 
   function stopAllVoice() {
@@ -409,8 +487,7 @@
     const paused = workout?.status === "paused";
     // The capsule is narrow: one short word, never "<name> is speaking".
     const shortWord = speaking() ? "Speaking" : { connecting: "Connecting…", listen: "Listening", reply: "Thinking" }[voiceState];
-    // "Recording" here read as "the mic is on" while it was off: say what the mic does.
-    $("live-state").textContent = shortWord || (paused ? "Paused" : "Mic off");
+    $("live-state").textContent = shortWord || (paused ? "Paused" : "Tap mic to talk");
     $("live-mute").setAttribute("aria-pressed", String(muted));
     $("live-mute").setAttribute("aria-label", muted ? "Unmute coach" : "Mute coach");
     $("live-mute").querySelector("use").setAttribute("href", muted ? "#i-speaker-off" : "#i-speaker");
@@ -505,6 +582,7 @@
 
   function appendUser(text) {
     if (!text) return null;
+    clearChatHeard();
     hideGreeting();
     const bubble = document.createElement("p");
     bubble.className = "msg-user is-new";
@@ -515,6 +593,8 @@
   }
 
   function noteCoachLine(text, wordMs = 0) {
+    liveAwaitingReply = false;
+    syncLiveThinking();
     lastCoachLine = { text, at: Date.now(), wordMs };
     renderLiveCaption();
   }
@@ -629,8 +709,8 @@
     if (turn.coachId && turn.coachId !== currentCoach().id) return;
     if (!id || !shownTranscripts.has(id)) {
       appendUser(message);
-      showHeard(message);
     }
+    if (message) showHeard(message);
     appendCoachTurn(turn);
     if (turn.startedWorkout) openStartedWorkout();
     if (turn.reaction) playReaction(turn.reaction);
@@ -652,7 +732,7 @@
       action.type = "button";
       action.className = "card-action";
       action.textContent = "Open map";
-      action.onclick = () => { openMap(); planRoute(); };
+      action.onclick = openMap;
       foot.append(label, action);
       card.append(foot);
       thread.append(card);
@@ -780,7 +860,10 @@
   async function sendTurn(input, signal) {
     if (sending) throw new Error("Wait for the current answer to finish.");
     sending = true;
+    liveAwaitingReply = true;
     syncControls();
+    syncLiveThinking();
+    renderLiveCaption();
     showError("");
     player.unlock();
     const generation = chatGeneration;
@@ -816,6 +899,8 @@
         showHeard(turn.transcript);
       }
       if (turn.turnId) displayedTurns.add(turn.turnId);
+      sending = false;
+      syncLiveThinking();
       appendCoachTurn(turn);
       if (turn.startedWorkout) openStartedWorkout();
       if (turn.reaction) playReaction(turn.reaction);
@@ -828,6 +913,9 @@
       throw error;
     } finally {
       sending = false;
+      liveAwaitingReply = false;
+      syncLiveThinking();
+      renderLiveCaption();
       syncControls();
     }
   }
@@ -857,20 +945,35 @@
 
   // ---------------------------------------------------------------- coach
   function persistChat() {
-    store.set("david-chat", JSON.stringify({ coach: currentCoach().id, startedAt: chatStartedAt }));
+    sessionStore.set("david-chat", JSON.stringify({ coach: currentCoach().id, startedAt: chatStartedAt }));
   }
 
-  function freshChat() {
+  function freshChat({ resetServer = true } = {}) {
     showError("");
     chatGeneration++;
     chatStartedAt = Date.now();
     persistChat();
+    latestPlanChart = null;
+    if (records.data) {
+      records.data.plan = null;
+      records.data.planChart = null;
+    }
+    displayedTurns.clear();
+    shownTranscripts.clear();
     runCards.clear();
     lastCoachLine = { text: "", at: 0 };
+    heardFor = null;
+    liveAwaitingReply = false;
+    clearChatHeard();
+    $("live-heard").hidden = true;
+    $("live-heard").classList.remove("is-placeholder", "is-answered");
+    $("live-caption").hidden = true;
+    $("live-thinking").hidden = true;
     thread.replaceChildren();
     showHome();
     $("message").value = "";
     syncControls();
+    if (resetServer) records.action("reset_chat").catch(() => {});
   }
 
   function applyCoach() {
@@ -914,7 +1017,7 @@
     if (c.id !== previous) {
       stopAllVoice();
       clearReaction();
-      freshChat();
+      freshChat({ resetServer: false });
       window.davidVoice?.setCoach?.(c.id);
       announce(c.name + " is your coach");
     }
@@ -1283,6 +1386,12 @@
     profileSheet.showModal();
   }
   $("profile-btn").onclick = openProfile;
+  $("home-btn").onclick = () => {
+    stopAllVoice();
+    clearReaction();
+    freshChat();
+    window.davidVoice?.setCoach?.(currentCoach().id);
+  };
   $("close-profile").onclick = () => profileSheet.close();
   $("profile-change-coach").onclick = openPicker;
   // Start over with the same coach (the next runner, or a clean demo).
@@ -1398,7 +1507,9 @@
   function startWorkout(sport = "run") {
     showError("");
     liveDismissed = null;
-    records.action("start", sport);
+    pendingSport = sport;
+    records.action("start", sport).finally(() => { pendingSport = null; });
+    startVoiceInGesture();
   }
 
   function openStartedWorkout() {
@@ -1407,7 +1518,12 @@
   }
 
   function planRoute() {
-    records.post("map", { track: workout?.track || [], route: plannedRoute, sport: workout?.sport || "run" });
+    const shown = workout || records.data?.workout;
+    records.post("map", {
+      track: trackPoints(shown, lastSensor),
+      route: plannedRoute,
+      sport: shown?.sport || "run",
+    });
   }
 
   function previewLocation() {
@@ -1429,6 +1545,10 @@
   }
 
   function openMap() {
+    if (hasSensors) {
+      planRoute();
+      return;
+    }
     if (!mapView.open) mapView.showModal();
     previewLocation();
     if (records.data) records.render();
@@ -1453,14 +1573,14 @@
   }
 
   function hasConversation() {
-    return Boolean(thread.querySelector(".msg-user, .msg-coach, .chart-card, .msg-tool"));
+    return Boolean(thread.querySelector(".msg-user:not(.is-draft), .msg-coach, .chart-card, .msg-tool"));
   }
 
   // The map is an inline card in the thread that opens the full-screen map.
   function renderRunCard(w, sensor) {
     const recap = w?.status === "finished" && w.changed >= chatStartedAt;
     if (!w || (w.status === "finished" && !recap)) return;
-    if (w.status === "finished" && !hasConversation()) {
+    if (!hasConversation()) {
       const existing = runCards.get(w.id);
       if (existing) {
         existing.root.remove();
@@ -1605,7 +1725,7 @@
   function renderLiveCaption() {
     const caption = $("live-caption");
     const w = workout;
-    const show = w && lastCoachLine.text && lastCoachLine.at >= (w.started || 0);
+    const show = Boolean(w && lastCoachLine.text && lastCoachLine.at >= (w.started || 0) && !liveAwaitingReply);
     caption.hidden = !show;
     if (show && caption.textContent !== lastCoachLine.text) {
       // The clamp box stacks child elements, so the words live one level deeper.
@@ -1630,9 +1750,10 @@
 
   function renderLive(w, sensor) {
     if (!w) return;
+    pendingSport = null;
     const ride = w.sport === "ride";
     const speed = speedReading(w, sensor);
-    const reading = ride ? speed != null : speed != null && speed > 0.3;
+    const reading = speed != null && speed >= (ride ? 0.5 : 0.8);
     liveHeroShowsClock = !reading;
     renderLiveClock();
     if (reading) {
@@ -1816,13 +1937,32 @@
     finishPending = null;
     clearReaction();
     syncMode();
-    if (!hasConversation()) {
-      for (const [id, card] of runCards) {
-        card.root.remove();
-        runCards.delete(id);
-      }
-      showHome();
+    chatGeneration++;
+    chatStartedAt = Date.now();
+    persistChat();
+    latestPlanChart = null;
+    if (records.data) {
+      records.data.plan = null;
+      records.data.planChart = null;
     }
+    displayedTurns.clear();
+    shownTranscripts.clear();
+    for (const [id, card] of runCards) {
+      card.root.remove();
+      runCards.delete(id);
+    }
+    thread.replaceChildren();
+    lastCoachLine = { text: "", at: 0 };
+    heardFor = null;
+    liveAwaitingReply = false;
+    clearChatHeard();
+    $("live-heard").hidden = true;
+    $("live-heard").classList.remove("is-placeholder", "is-answered");
+    $("live-caption").hidden = true;
+    $("live-thinking").hidden = true;
+    showHome();
+    syncControls();
+    records.action("reset_chat").catch(() => {});
   };
   $("live-voice").onclick = toggleVoice;
   $("live-mute").onclick = () => setMuted(!muted);
@@ -1841,6 +1981,7 @@
     resetEnd();
     const id = workout?.id;
     if (!id) return;
+    stopAllVoice();
     await records.action("finish");
     const w = records.data?.workout;
     if (w?.id === id && w.status === "finished") {

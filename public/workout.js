@@ -248,6 +248,15 @@ function workoutClient({ onChange, onError }) {
     return data;
   }
   async function action(name, sport) {
+    if (name === "reset_chat") {
+      try {
+        await call({ action: "reset_chat" });
+        await refresh();
+      } catch {
+        // Older server without reset_chat: client-side chatStartedAt still resets the view.
+      }
+      return;
+    }
     if (busy) return;
     busy = true;
     notify();

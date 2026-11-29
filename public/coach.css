@@ -146,11 +146,13 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
   flex: none; height: 44px; margin: 6px var(--margin) 0;
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
 }
+.nav-left { display: inline-flex; align-items: center; gap: 8px; justify-self: start; }
 .nav-profile {
   width: 36px; height: 36px; border-radius: 50%; background: var(--v3-fill);
   display: grid; place-items: center; color: var(--v3-ink); justify-self: start;
 }
 .nav-profile svg { width: 20px; height: 20px; }
+.app:not([data-home="off"]) .nav-home { display: none; }
 .nav-coach {
   display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 6px;
   font-weight: 600; font-size: 17px; line-height: 22px; min-width: 0; max-width: 100%;
@@ -165,6 +167,7 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
 .hr-chip svg { width: 15px; height: 15px; color: var(--v3-accent); }
 
 .workout-banner {
+  position: relative; z-index: 2;
   flex: none; margin: 8px var(--margin) 0; height: 44px; padding: 0 16px;
   display: flex; align-items: center; gap: 10px; border-radius: var(--radius-pill);
   background: var(--v3-ink); color: #fff; font-size: 15px; font-weight: 500;
@@ -187,6 +190,8 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
   padding: 10px 16px; border-radius: 20px; background: var(--v3-fill);
   font-size: 16px; line-height: 22px; overflow-wrap: anywhere;
 }
+.msg-user.is-draft { opacity: 0.85; }
+.msg-user.is-placeholder { color: var(--v3-ink-2); font-style: italic; }
 .msg-coach { margin: 0; font-size: 17px; line-height: 24px; overflow-wrap: anywhere; }
 .msg-coach.is-cue { color: var(--v3-ink-2); }
 .msg-thinking { margin: 0; color: var(--v3-ink-2); font-size: 15px; display: inline-flex; gap: 4px; align-items: center; }
@@ -204,6 +209,7 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
   text-align: center;
   container-type: size;
 }
+.workout-banner:not([hidden]) ~ .home { top: calc(var(--safe-top) + 102px); }
 .home-figure {
   --fig-h: min(440px, max(0px, 100cqh - 170px));
   flex: none; height: var(--fig-h); width: calc(var(--fig-h) * 0.46);
@@ -567,7 +573,7 @@ dialog::backdrop {
 }
 .capsule .round-btn.dark { background: #2c2c2e; }
 .capsule .round-btn[aria-pressed="true"] { background: #fff; color: #000; }
-.capsule-state { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.capsule-state { flex: 1; min-width: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .capsule-end {
   height: 44px; padding: 0 18px; border-radius: var(--radius-pill); background: #fff; color: #000;
   font-weight: 600; font-size: 15px; white-space: nowrap;
@@ -774,9 +780,11 @@ dialog::backdrop {
 
 /* Transcript and reply keep to a left column so they never touch the coach's head. */
 .live-talk {
-  position: absolute; z-index: 3; left: var(--margin); right: calc(var(--margin) + 42%); top: 12px;
-  display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+  position: absolute; z-index: 3; left: var(--margin); right: calc(var(--margin) + 42%); top: 12px; bottom: 8px;
+  display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: none; pointer-events: auto;
 }
+.live-talk::-webkit-scrollbar { display: none; }
+.live-talk > * { flex-shrink: 0; }
 .live-talk .caption-card { position: static; align-self: stretch; width: auto; max-width: none; animation: card-in .4s cubic-bezier(.2, .9, .3, 1) both; }
 .live-talk .caption-card > span { -webkit-line-clamp: 5; }
 .live-heard {
@@ -785,7 +793,16 @@ dialog::backdrop {
   animation: bubble-in .32s cubic-bezier(.2, .9, .3, 1.15) both; transform-origin: 100% 0;
   transition: opacity .3s ease;
 }
+.live-heard.is-placeholder { color: var(--v3-workout-ink-2); font-style: italic; }
 .live-heard.is-answered { opacity: .5; }
+.live-thinking {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 5px;
+  padding: 12px 16px; border-radius: 20px; background: var(--v3-workout-fill);
+  animation: bubble-in .28s cubic-bezier(.2, .9, .3, 1.15) both;
+}
+.live-thinking i { width: 6px; height: 6px; border-radius: 50%; background: var(--v3-workout-ink-2); animation: think 1.2s ease-in-out infinite; }
+.live-thinking i:nth-child(2) { animation-delay: .15s; }
+.live-thinking i:nth-child(3) { animation-delay: .3s; }
 .live-error {
   align-self: flex-start; max-width: 100%; margin: 0; padding: 10px 16px; border-radius: 20px;
   background: var(--v3-workout-fill); color: #ff8a65; font-size: 15px; line-height: 20px;
