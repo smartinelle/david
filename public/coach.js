@@ -472,19 +472,9 @@
       foot.append(start);
     }
     card.append(foot);
-    const showArt = (art) => {
-      if (plan || !art || head.querySelector(".card-art")) return;
-      const holder = document.createElement("div");
-      holder.className = "card-art";
-      holder.setAttribute("aria-hidden", "true");
-      if (mountSafeSvg(holder, art)) head.append(holder);
-    };
-    showArt(chart.illustration);
-    if (!plan && !restoring && chart.illustrationTurnId) {
-      api.request("/api/turn", { json: { action: "illustrate", turnId: chart.illustrationTurnId } })
-        .then((result) => showArt(result?.illustration))
-        .catch(() => {}); // The measured chart is already visible.
-    }
+    // The measured chart is the card. The generated illustration of the same
+    // series rendered pale and unreadable in the thread (and as a broken 44px
+    // corner icon before), so it isn't requested or shown here.
     thread.append(card);
     renderWorkoutScene(workout);
   }
