@@ -11,3 +11,4 @@ xcuserdata/
 .vercel/
 .vercel
 .env*
+.claude/worktrees/
