@@ -34,6 +34,20 @@ test("voice requests are capped per athlete, not per Wi-Fi", () => {
   for (const slot of [...held, other]) slot.release();
 });
 
+test("a request the browser abandoned frees its slot right away", async () => {
+  const { EventEmitter } = await import("node:events");
+  const athlete = randomUUID();
+  const sockets = [0, 1].map(() => Object.assign(new EventEmitter(), res()));
+  const held = sockets.map((r) => enforceLimit(athleteRequest(athlete), r, "tts"));
+  assert.ok(held.every((slot) => slot.ok));
+  assert.equal(enforceLimit(athleteRequest(athlete), res(), "tts").ok, false, "both slots busy");
+  sockets[0].emit("close"); // the page cancelled that reply's audio
+  const next = enforceLimit(athleteRequest(athlete), res(), "tts");
+  assert.ok(next.ok, "the next reply gets the freed slot");
+  for (const slot of [...held, next]) slot.release(); // a second release is harmless
+  held[0].release();
+});
+
 test("custom coach form mistakes never use up the sculpt limit", async (t) => {
   const { createHash, randomBytes } = await import("node:crypto");
   const { athleteId } = await import("../server/workouts.mjs");

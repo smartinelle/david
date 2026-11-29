@@ -237,13 +237,15 @@ export function enforceLimit(req, res, bucketName) {
     own.release();
     return rejected(res, "Too many requests. Try again shortly.", rl.retryAfterSec);
   }
-  return {
-    ok: true,
-    release() {
-      shared.release();
-      own.release();
-    },
+  const release = () => {
+    shared.release();
+    own.release();
   };
+  // When the browser gives up on a request (the page cancels a reply's audio
+  // because the next reply arrived), its slot frees at once instead of when
+  // the abandoned work finishes. Both releases are idempotent.
+  if (typeof res?.once === "function") res.once("close", release);
+  return { ok: true, release };
 }
 
 /**
