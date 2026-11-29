@@ -14,7 +14,9 @@ export default async function turn(req, res) {
   const ct = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
   if (ct !== "application/json") return res.status(415).json({ error: "Use JSON." });
 
-  const limit = enforceLimit(req, res, "turn");
+  // Chart artwork requests come from the page after a reply; they must not
+  // use up the slot the runner's next message needs.
+  const limit = enforceLimit(req, res, req.body?.action === "illustrate" ? "illustrate" : "turn");
   if (!limit.ok) return res.status(limit.status).json({ error: limit.error });
 
   try {

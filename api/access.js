@@ -26,9 +26,12 @@ export default function access(req, res) {
     // attempts count toward the limit: on one venue Wi-Fi, other people's
     // typos must not lock out a runner with a correct code.
     if (allowed(code)) {
+      // Lax, not Strict: a signed-in runner who opens David from a link in
+      // chat or mail must land in the app, not on this form again. Every API
+      // route still checks the origin, so a cross-site page can't use it.
       res.setHeader(
         "Set-Cookie",
-        "__Host-david=" + code + "; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000",
+        "__Host-david=" + code + "; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000",
       );
       return res.redirect(303, "/coach.html");
     }

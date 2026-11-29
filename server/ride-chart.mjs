@@ -11,6 +11,8 @@ export const RECORDED_METRICS = Object.freeze({
 });
 
 // The series a chart would plot, in display units, or [] when nothing is recorded.
+// Workout charts use minutes since the start (never negative: a fix may be
+// recorded a moment before the start).
 export function chartSeries(metric, workout, weekly, windowSeconds = 0) {
   if (metric === "weekly_distance") return (weekly || []).map((d, i) => [i + 1, d.km]);
   if (!workout || !["hr_comparison", "pace_trend"].includes(metric)) return [];
@@ -18,8 +20,30 @@ export function chartSeries(metric, workout, weekly, windowSeconds = 0) {
   const end = workout.status === "active" ? Date.now() : workout.changed;
   return (isHr ? workout.hr : workout.speed)
     .filter(([ts]) => !windowSeconds || ts >= end - windowSeconds * 1000)
-    .map(([ts, y]) => [(ts - workout.started) / 60000, isHr ? y : Number((y * 3.6).toFixed(1))]);
+    .map(([ts, y]) => [Math.max(0, (ts - workout.started) / 60000), isHr ? y : Number((y * 3.6).toFixed(1))]);
 }
+
+// "Mon" for "2026-11-23" (a Berlin calendar day, read at noon UTC to stay on it).
+function weekdayLabel(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
+  return new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
+}
+
+// 1, 2, 2.5, 5, 10, 20 … : the smallest such step at or above `value`.
+export function niceCeil(value) {
+  if (!(value > 0)) return 1;
+  const power = 10 ** Math.floor(Math.log10(value));
+  for (const step of [1, 2, 2.5, 5, 10]) if (step * power >= value - 1e-9) return Number((step * power).toFixed(6));
+  return 10 * power;
+}
+
+// Minutes as m:ss ("0:06", "12:30").
+export function clockLabel(minutes) {
+  const seconds = Math.max(0, Math.round(minutes * 60));
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
+const trim = (n) => String(Number(n.toFixed(2)));
 
 export async function rideChart(metric, workout, weekly, windowSeconds = 0, illustrationTurnId = null) {
   const meta = RECORDED_METRICS[metric];
@@ -31,11 +55,16 @@ export async function rideChart(metric, workout, weekly, windowSeconds = 0, illu
   const ys = values.map((p) => p[1]),
     min = Math.min(...ys),
     max = Math.max(...ys);
-  const x0 = values[0][0],
-    x1 = values.at(-1)[0];
+  // Y axis: the week runs from 0 to a round number (at least 1 km); a workout
+  // spans its own readings, padded when they are all the same.
+  const pad = max === min ? (metric === "hr_comparison" ? 5 : 1) : 0;
+  const yMin = isWeek ? 0 : Math.max(0, min - pad);
+  const yMax = isWeek ? niceCeil(Math.max(1, max)) : max + pad;
+  const x0 = isWeek ? 1 : values[0][0],
+    x1 = isWeek ? Math.max(2, values.length) : values.at(-1)[0];
   const { left, right, top, bottom } = LINE_PLOT;
   const x = (n) => left + ((n - x0) / Math.max(0.001, x1 - x0)) * (right - left);
-  const y = (n) => (max === min ? (top + bottom) / 2 : bottom - ((n - min) / (max - min)) * (bottom - top));
+  const y = (n) => bottom - ((n - yMin) / Math.max(0.001, yMax - yMin)) * (bottom - top);
   const marks = reduced
     .map(([t, v], i) => {
       const point = '<circle cx="' + x(t).toFixed(1) + '" cy="' + y(v).toFixed(1) + '" r="2" fill="#ff5a1f"/>';
@@ -45,15 +74,20 @@ export async function rideChart(metric, workout, weekly, windowSeconds = 0, illu
         y(v).toFixed(1) + '" stroke="#ff5a1f" stroke-width="2"/>' + point;
     })
     .join("");
+  // X axis: the seven weekdays (today last), or elapsed time as m:ss.
+  const xLabels = isWeek
+    ? (weekly || []).map((d, i) => '<text x="' + x(i + 1).toFixed(1) + '" y="119" text-anchor="middle">' + weekdayLabel(d.day) + "</text>").join("")
+    : '<text x="' + left + '" y="119" text-anchor="middle">' + clockLabel(x0) + '</text><text x="' + right +
+      '" y="119" text-anchor="middle">' + clockLabel(x1) + "</text>";
   const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 126"><text x="2" y="24">' + max +
-    ' </text><text x="2" y="97">' + min + "</text>" + marks +
-    '<text x="40" y="119">' + x0.toFixed(isWeek ? 0 : 1) + '</text><text x="228" y="119">' +
-    x1.toFixed(isWeek ? 0 : 1) + " " + meta.axis + "</text></svg>";
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 126"><text x="2" y="24">' + trim(yMax) +
+    '</text><text x="2" y="97">' + trim(yMin) + "</text>" + marks + xLabels + "</svg>";
+  const total = Number(ys.reduce((sum, v) => sum + v, 0).toFixed(2));
   const chart = {
     metric,
     title: meta.title,
-    subtitle: min + "–" + max + " " + meta.unit + " · " + (isWeek ? "Recorded workouts" : "Recorded samples"),
+    // The card footer already names the source, so the subtitle carries the numbers only.
+    subtitle: isWeek ? total + " km this week" : (min === max ? min : min + "–" + max) + " " + meta.unit,
     unit: meta.unit,
     svg,
     plot: { ...LINE_PLOT },
