@@ -21,6 +21,12 @@ export function chartSeries(metric, workout, weekly, windowSeconds = 0) {
     .map(([ts, y]) => [(ts - workout.started) / 60000, isHr ? y : Number((y * 3.6).toFixed(1))]);
 }
 
+// "Mon" for "2026-11-23" (a calendar day, so read at noon UTC to stay on it).
+function weekdayLabel(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  return new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "UTC" }).format(new Date(day + "T12:00:00Z"));
+}
+
 export async function rideChart(metric, workout, weekly, windowSeconds = 0, illustrationTurnId = null) {
   const meta = RECORDED_METRICS[metric];
   if (!meta) return null;
@@ -45,15 +51,21 @@ export async function rideChart(metric, workout, weekly, windowSeconds = 0, illu
         y(v).toFixed(1) + '" stroke="#ff5a1f" stroke-width="2"/>' + point;
     })
     .join("");
+  // The week axis names its first day and ends on today, never "1 … 7 day".
+  const [firstLabel, lastLabel] = isWeek
+    ? [weekdayLabel(weekly?.[0]?.day) || "", "Today"]
+    : [x0.toFixed(1), x1.toFixed(1) + " " + meta.axis];
   const svg =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 126"><text x="2" y="24">' + max +
     ' </text><text x="2" y="97">' + min + "</text>" + marks +
-    '<text x="40" y="119">' + x0.toFixed(isWeek ? 0 : 1) + '</text><text x="228" y="119">' +
-    x1.toFixed(isWeek ? 0 : 1) + " " + meta.axis + "</text></svg>";
+    '<text x="40" y="119">' + firstLabel + '</text><text x="' + (isWeek ? 260 : 228) + '" y="119">' +
+    lastLabel + "</text></svg>";
+  const total = Number(ys.reduce((sum, v) => sum + v, 0).toFixed(2));
   const chart = {
     metric,
     title: meta.title,
-    subtitle: min + "–" + max + " " + meta.unit + " · " + (isWeek ? "Recorded workouts" : "Recorded samples"),
+    // The card footer already names the source, so the subtitle carries the numbers only.
+    subtitle: isWeek ? total + " km in total" : min + "–" + max + " " + meta.unit,
     unit: meta.unit,
     svg,
     plot: { ...LINE_PLOT },
