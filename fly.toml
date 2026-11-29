@@ -1,3 +1,4 @@
+app = "david-run-coach"
 primary_region = "fra"
 
 [http_service]

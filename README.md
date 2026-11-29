@@ -16,7 +16,7 @@ Debug builds use `npm run phone:prepare` and `npm run phone` plus the paired cer
 
 ## External beta
 
-The TestFlight Release configuration opens the HTTPS origin set by the `DAVID_BACKEND_ORIGIN` Xcode build setting. The existing builds use [the Vercel origin](https://david-run-coach.vercel.app/). For a new host, pass the verified origin and the next build number when archiving the Release scheme. Debug builds continue to use the paired Mac. The Release archive excludes local pairing credentials.
+The TestFlight Release configuration opens the HTTPS origin set by the `DAVID_BACKEND_ORIGIN` Xcode build setting. Build 11 and later use [the Fly origin](https://david-run-coach.fly.dev/). Build 10 and earlier use [the legacy Vercel origin](https://david-run-coach.vercel.app/). For a new host, pass the verified origin and the next build number when archiving the Release scheme. Debug builds continue to use the paired Mac. The Release archive excludes local pairing credentials.
 
 Each invited tester receives a separate random access code. The host stores SHA-256 digests in the sensitive `BETA_CODE_HASHES` variable, as a comma-separated list of hex digests. The login exchanges the code for a secure, HTTP-only cookie. Remove a tester’s digest and redeploy to revoke access. Keep the same database and hashes when changing hosts so existing invitation codes still open the same workout history. Testers sign in again on the new origin.
 
@@ -24,11 +24,11 @@ Each invited tester receives a separate random access code. The host stores SHA-
 
 `npm start` serves the browser app and the beta API routes from the same origin. The Docker image runs this server behind Fly’s HTTPS proxy. The container needs `DATABASE_URL` and `BETA_CODE_HASHES`. Import the existing provider secrets for Gemini, Gradium, and F13 as well.
 
-After creating the Fly app, import its production secrets from a local ignored file and deploy one machine:
+For an initial setup, import the production secrets from a private local file. The app name is set in `fly.toml`. Deploy one machine:
 
 ```sh
-fly secrets import --stage --app <fly-app> < /path/to/production-secrets.env
-fly deploy --remote-only --ha=false --app <fly-app>
+fly secrets import --stage < /path/to/production-secrets.env
+fly deploy --remote-only --ha=false
 ```
 
 Check `/healthz`, beta sign-in, and a signed-in `/api/workout` response on the new HTTPS origin before archiving TestFlight. If using a custom domain, finish DNS and certificate setup before embedding that domain in the iOS build.
