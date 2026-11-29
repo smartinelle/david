@@ -512,7 +512,7 @@
     $("nav-face").src = avatar;
     $("nav-name").textContent = c.name;
     $("coach-switch").setAttribute("aria-label", "Coach: " + c.name + ". Change coach");
-    $("message").placeholder = "Ask " + c.name;
+    $("message").placeholder = "Ask " + c.name.split(" ")[0];
     greeting.textContent = GREETINGS[c.id] || "Hi, it’s " + c.name + ". What would you like to do today?";
     $("profile-coach-avatar").src = avatar;
     $("profile-coach-name").textContent = c.name;
@@ -596,7 +596,9 @@
     const slide = track.children[index];
     if (!slide) return;
     const left = slide.offsetLeft - (track.clientWidth - slide.offsetWidth) / 2;
-    track.scrollTo({ left, behavior: smooth && !prefersReducedMotion() ? "smooth" : "auto" });
+    track.scrollTo({ left, behavior: smooth && !prefersReducedMotion() && !document.hidden ? "smooth" : "auto" });
+    // Keep the labels in step even when the scroll event is late or skipped.
+    if (!smooth || document.hidden) updatePickerInfo(index);
   }
 
   function updatePickerInfo(index) {
@@ -997,6 +999,7 @@
     return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${String(m).padStart(2, "0")}:${sec}`;
   }
   const km = (meters) => (meters / 1000).toFixed(2);
+  const pace = (secondsPerKm) => Math.floor(secondsPerKm / 60) + ":" + String(Math.round(secondsPerKm % 60)).padStart(2, "0");
 
   function startWorkout(sport = "run") {
     showError("");
@@ -1173,7 +1176,11 @@
     const w = workout;
     const show = w && lastCoachLine.text && lastCoachLine.at >= (w.started || 0);
     caption.hidden = !show;
-    if (show && caption.textContent !== lastCoachLine.text) caption.textContent = lastCoachLine.text;
+    if (show && caption.textContent !== lastCoachLine.text) {
+      const text = document.createElement("span");
+      text.textContent = lastCoachLine.text;
+      caption.replaceChildren(text);
+    }
   }
 
   function renderLiveClock() {
@@ -1188,7 +1195,7 @@
     renderLiveClock();
     $("live-hero").textContent = ride
       ? (speed != null ? (speed * 3.6).toFixed(1) : "—")
-      : (speed != null && speed > 0.3 ? clock(Math.round(1000 / speed)) : "—");
+      : (speed != null && speed > 0.3 ? pace(Math.round(1000 / speed)) : "—");
     $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
     $("live-hr-cell").hidden = !liveHr;
     $("live-hr").textContent = liveHr || "";
@@ -1223,7 +1230,7 @@
     stats.push(["Time", clock(seconds), ""]);
     if (hasDistance && w.distanceM >= 50 && seconds > 0) {
       if (ride) stats.push(["Avg speed", ((w.distanceM / seconds) * 3.6).toFixed(1), "km/h"]);
-      else stats.push(["Avg pace", clock(Math.round(seconds / (w.distanceM / 1000))), "/km"]);
+      else stats.push(["Avg pace", pace(Math.round(seconds / (w.distanceM / 1000))), "/km"]);
     }
     if (w.avgHr) stats.push(["Avg heart rate", String(w.avgHr), "bpm"]);
     $("finish-stats").replaceChildren(...stats.map(([label, value, unit]) => {
