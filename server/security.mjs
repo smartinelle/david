@@ -30,7 +30,7 @@ export function getSecurityHeaders({ isHttps = false, isApi = false } = {}) {
     "Content-Security-Policy": isApi ? API_CSP : PAGE_CSP,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Permissions-Policy": PERMISSIONS_POLICY,
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
@@ -82,6 +82,10 @@ export function isSameOriginRequest(req, { expectedScheme = "https" } = {}) {
 
   const expectedOrigin = `${expectedScheme}://${host}`;
   const origin = req.headers?.origin;
+  // Under a strict referrer policy browsers send `Origin: null` on form posts.
+  // Sec-Fetch-Site is set by the browser and can't be forged by a page, so a
+  // same-origin form post is recognised by it instead.
+  if (origin === "null") return secFetchSite === "same-origin";
   if (typeof origin === "string" && origin.length > 0) {
     return origin === expectedOrigin;
   }
