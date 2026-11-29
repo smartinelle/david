@@ -515,6 +515,8 @@
     $("message").placeholder = "Ask " + c.name.split(" ")[0];
     greeting.textContent = GREETINGS[c.id] || "Hi, it’s " + c.name + ". What would you like to do today?";
     $("profile-coach-avatar").src = avatar;
+    // Custom coaches only have a full figure: zoom the round avatar onto the head.
+    for (const img of [$("nav-face"), $("profile-coach-avatar")]) img.parentElement.classList.toggle("is-figure", !isPreset(c));
     $("profile-coach-name").textContent = c.name;
     $("onboarding-title").textContent = "Meet " + c.name + ".";
     $("onboarding-figure").src = poseFor(c, "welcome");
@@ -1482,6 +1484,8 @@
     renderLive(workout, sensor);
     renderWorkoutScene(workout);
     for (const button of thread.querySelectorAll(".plan-start")) button.hidden = Boolean(workout);
+    const sceneName = workout?.scene?.title || data.sceneCatalog?.find((item) => item.id === data.nextScene)?.title || "";
+    $("profile-scene-name").textContent = sceneName;
 
     // Full-screen map
     const ride = (workout || w)?.sport === "ride";
