@@ -120,7 +120,7 @@ export async function stateFor(athlete, { forCoach = false, chatStartedAt = null
   await init();
   const [turns, workouts, plan, days, preference, completed] = await Promise.all([
     forCoach ? null : pool.query(
-      "SELECT at,workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
+      "SELECT at,workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 40",
       [athlete],
     ),
     pool.query(
