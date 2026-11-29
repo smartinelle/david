@@ -474,7 +474,8 @@ try {
     assert.ok(csp.includes("frame-ancestors 'none'"), "Page CSP must block framing");
     assert.equal(pageRes.headers.get("x-content-type-options"), "nosniff");
     assert.equal(pageRes.headers.get("x-frame-options"), "DENY");
-    assert.equal(pageRes.headers.get("referrer-policy"), "no-referrer");
+    // same-origin (not no-referrer): the sign-in form needs a real Origin header.
+    assert.equal(pageRes.headers.get("referrer-policy"), "same-origin");
     assert.ok(
       (pageRes.headers.get("permissions-policy") || "").includes("microphone=(self)"),
       "Permissions-Policy must scope microphone to self",
@@ -583,19 +584,36 @@ try {
     });
     assert.equal(rTtsBig.status, 413);
 
-    const rTelBig = await fetch(`${baseUrl}/api/telemetry`, {
+    // The telemetry route is retired: it answers 410 with a JSON body whatever is sent.
+    const rTel = await fetch(`${baseUrl}/api/telemetry`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ sessionId: "sec-test", hr: 145, pad: "x".repeat(120_000) }),
     });
-    assert.equal(rTelBig.status, 413);
+    assert.equal(rTel.status, 410);
+    assert.ok((await rTel.json()).error, "telemetry 410 must carry a JSON error");
 
+    const rWorkoutBig = await fetch(`${baseUrl}/api/workout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "samples", pad: "x".repeat(120_000) }),
+    });
+    assert.equal(rWorkoutBig.status, 413);
+
+    // No requestId and an oversize body: refused before parsing, and even a
+    // parsed copy could never start a real (paid) generation.
     const rCustomBig = await fetch(`${baseUrl}/api/coaches/custom`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Big", appearance: "x".repeat(8_100_000) }),
     });
     assert.equal(rCustomBig.status, 413);
+    const rCustomInvalid = await fetch(`${baseUrl}/api/coaches/custom`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Small", vibe: "Calm" }),
+    });
+    assert.equal(rCustomInvalid.status, 400, "a custom coach without requestId must be refused");
   });
 
   await test("Serves bundled alpha video assets with proper MIME & security headers", async () => {
@@ -641,10 +659,20 @@ await test("Zero redirect: 'follow' and every server/*.mjs fetch sets redirect: 
   }
 });
 
-await test("Zero npm dependencies, proper .gitignore, and hardened vercel.json", async () => {
+await test("Only the reviewed runtime dependencies, proper .gitignore, and hardened vercel.json", async () => {
   const pkg = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
-  assert.equal(Object.keys(pkg.dependencies || {}).length, 0);
+  // serve.mjs needs express and pg. Anything else must be reviewed and added here.
+  assert.deepEqual(Object.keys(pkg.dependencies || {}).sort(), ["express", "pg"]);
   assert.equal(Object.keys(pkg.devDependencies || {}).length, 0);
+  const lock = JSON.parse(await readFile(path.join(repoRoot, "package-lock.json"), "utf8"));
+  for (const [name, entry] of Object.entries(lock.packages || {})) {
+    if (!name) continue;
+    assert.ok(
+      typeof entry.resolved !== "string" || entry.resolved.startsWith("https://registry.npmjs.org/"),
+      `${name} must resolve from the npm registry`,
+    );
+    assert.equal(entry.hasInstallScript, undefined, `${name} must not run an install script`);
+  }
 
   const gitignore = await readFile(path.join(repoRoot, ".gitignore"), "utf8");
   assert.ok(/^\.env$/m.test(gitignore));
