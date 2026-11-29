@@ -212,10 +212,12 @@ async function turn(page, name, { expectAudio = true } = {}) {
   await page.waitForFunction((n) => document.querySelectorAll("#thread .msg-user").length > n, before.users, { timeout: 40000 });
   await page.waitForFunction((n) => document.querySelectorAll("#thread .msg-coach:not(.thread-greeting)").length > n, before.coach, { timeout: 60000 });
   if (expectAudio) {
+    // Audio starts, or the voice service refused this reply even after the
+    // retries (spoken === "unavailable"): the loop must go on either way.
     await page.waitForFunction(
       (n) => {
         const t = window.davidVoice.timings;
-        return t.length > n && t[t.length - 1].audioAt;
+        return t.length > n && (t[t.length - 1].audioAt || t[t.length - 1].spoken === "unavailable");
       },
       before.timings,
       { timeout: 30000 },
@@ -302,8 +304,13 @@ test("live recognition: hands-free loop, mute, end releases the mic", { skip: on
       }
     }
     summarize("live", results);
-    for (const tts of log.tts) {
-      assert.equal(tts.status, 200);
+    // The shared voice service can refuse a reply (5xx) even after the retries;
+    // that must stay rare and must never stop the loop (checked above).
+    const refused = log.tts.filter((t) => t.status !== 200);
+    console.log(`  speech requests: ${log.tts.length}, refused upstream: ${refused.length}`);
+    assert.ok(refused.every((t) => t.status >= 500), "only upstream failures");
+    assert.ok(refused.length <= Math.max(1, Math.floor(log.tts.length / 4)), "most replies are spoken");
+    for (const tts of log.tts.filter((t) => t.status === 200)) {
       assert.equal(tts.request.coach, "david");
       assert.equal(tts.voice, "POBHtemksfWQbng0", "reply spoken with David's voice");
       assert.match(tts.type, /^audio\/pcm/);
