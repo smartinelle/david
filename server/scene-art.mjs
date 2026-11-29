@@ -4,16 +4,12 @@ import {getSceneArt, storeSceneArt} from "./workouts.mjs";
 
 const subjects = {
   kebab: "a vertical Berlin döner meat spit with stacked grilled layers",
-  rail: "a yellow Berlin U-Bahn carriage viewed straight from the front",
-  yoga: "a dachshund doing a downward dog stretch, side profile",
   club: "a faceted violet disco ball with a small star glint",
-  rhythm: "a single red electronic drum machine pad",
-  tide: "a curling turquoise wave with a cream foam crest",
 };
 
 const pending = new Map();
 
-// The six templates are public artwork shared by every runner. Workout data stays local to the chart.
+// Legacy chart thumbnails use shared artwork without sending workout data.
 export async function sceneArt(id) {
   if (!Object.hasOwn(subjects, id)) return null;
   if (pending.has(id)) return pending.get(id);

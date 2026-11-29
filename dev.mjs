@@ -298,7 +298,7 @@ async function handle(request, response) {
 
     const ext = file.split(".").at(-1)?.toLowerCase();
     if (
-      !/^(?:assets\/(?:coaches\/)?)?[a-z0-9-]+\.[a-z0-9]+$/i.test(file) ||
+      !/^(?:assets\/(?:(?:coaches(?:\/motion\/[a-z0-9-]+)?|workout-scenes(?:\/live)?)\/)?)?[a-z0-9-]+\.[a-z0-9]+$/i.test(file) ||
       !Object.hasOwn(types, ext)
     ) {
       return json(response, 404, { error: "Not found." });

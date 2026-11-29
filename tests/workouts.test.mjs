@@ -146,6 +146,7 @@ test("revising five sets to ten updates the time axis and all work intervals", a
     assert.equal(plan.minutes, 15 + repeat);
     const chart = planTimeline(plan);
     assert.equal(chart.svg.match(/height="50"/g).length, repeat);
+    assert.equal(chart.phases.filter(phase => phase.effort === "hard").length, repeat);
     assert.ok(chart.svg.includes(plan.minutes + " min"));
   }
 });
@@ -170,7 +171,8 @@ test("a workout keeps its scene until a runner asks to change it", { skip: !proc
   const athlete = randomUUID(), id = randomUUID();
   await changeWorkout(athlete, { action: "start", id, sport: "run" });
   const original = (await stateFor(athlete)).workout;
-  assert.ok((await stateFor(athlete)).sceneCatalog.some(s => s.id === original.scene.id));
+  assert.deepEqual((await stateFor(athlete)).sceneCatalog.map(s => s.id), ["kebab", "club"]);
+  assert.ok(["kebab", "club"].includes(original.scene.id));
   const request = { turnId: randomUUID(), coach: "mei", text: "Show me a different image." };
   const [answer, retry] = await Promise.all([coachTurn(request, athlete), coachTurn(request, athlete)]);
   assert.deepEqual(answer.workoutScene, retry.workoutScene);
@@ -179,14 +181,14 @@ test("a workout keeps its scene until a runner asks to change it", { skip: !proc
   await changeWorkout(athlete, { id, action: "pause", expectedChanged: original.changed });
   const paused = (await stateFor(athlete)).workout;
   assert.deepEqual(paused.scene, answer.workoutScene);
-  await coachTurn({ ...request, turnId: randomUUID(), text: "Make it waves" }, athlete);
+  await coachTurn({ ...request, turnId: randomUUID(), text: "Make it Berghain" }, athlete);
   await changeWorkout(athlete, { id, action: "resume", expectedChanged: paused.changed });
   await saveTurn(athlete, randomUUID(), "Make it shorter", { reply: "Eight minutes.", planMinutes: 8, planSteps: ["8 minutes easy"] }, id);
   const resumed = (await stateFor(athlete)).workout;
-  assert.equal(resumed.scene.id, "tide");
+  assert.equal(resumed.scene.id, "club");
   await changeWorkout(athlete, { id, action: "finish", expectedChanged: resumed.changed });
-  await changeWorkout(athlete, { action:"scene", id:null, scene:"yoga" });
-  assert.equal((await stateFor(athlete)).nextScene, "yoga");
+  await changeWorkout(athlete, { action:"scene", id:null, scene:"club" });
+  assert.equal((await stateFor(athlete)).nextScene, "club");
   await coachTurn({ ...request, turnId: randomUUID(), text:"Use the kebab scene" }, athlete);
   assert.equal((await stateFor(athlete)).nextScene, "kebab");
   const startTurn = randomUUID();
@@ -197,7 +199,8 @@ test("a workout keeps its scene until a runner asks to change it", { skip: !proc
   assert.equal((await stateFor(athlete)).nextScene, null);
   await changeWorkout(athlete, { action:"scene", id:ride.id, scene:"club" });
   assert.equal((await stateFor(athlete)).workout.scene.title, "On the list?");
-  await assert.rejects(changeWorkout(athlete, { action:"scene", id:null, scene:"yoga" }), {status:409});
+  await assert.rejects(changeWorkout(athlete, { action:"scene", id:null, scene:"club" }), {status:409});
+  await assert.rejects(changeWorkout(athlete, { action:"scene", id:ride.id, scene:"tide" }), {status:400});
 });
 
 test("scene artwork uses the reference, reuses a saved vector, and supports a text-only provider", {skip: !process.env.DAVID_TEST_DATABASE_URL}, async t => {
@@ -209,7 +212,7 @@ test("scene artwork uses the reference, reuses a saved vector, and supports a te
   const db = new pg.Client({connectionString:process.env.DAVID_TEST_DATABASE_URL});
   await db.connect();
   t.after(() => db.end());
-  await db.query("DELETE FROM david_scene_art WHERE scene IN ('rail','kebab')");
+  await db.query("DELETE FROM david_scene_art WHERE scene IN ('club','kebab')");
   const previous = process.env.F13_API_KEY;
   process.env.F13_API_KEY = "test-key";
   t.after(() => { if (previous === undefined) delete process.env.F13_API_KEY; else process.env.F13_API_KEY = previous; });
@@ -221,10 +224,10 @@ test("scene artwork uses the reference, reuses a saved vector, and supports a te
     return Response.json({choices:[{message:{content:'<svg viewBox="0 0 32 32"><circle r="8"/></svg>'}}]});
   });
   const request = scene => coachTurn({action:"scene_art",scene}, "art-test");
-  const [first, concurrent] = await Promise.all([request("rail"),request("rail")]);
+  const [first, concurrent] = await Promise.all([request("club"),request("club")]);
   assert.equal(first.source, "espresso");
   assert.deepEqual(first, concurrent);
-  assert.deepEqual(first, await request("rail"));
+  assert.deepEqual(first, await request("club"));
   assert.equal(calls.length, 1);
   assert.match(calls[0][1].image_url.url, /^data:image\/webp;base64,/);
   assert.equal((await request("kebab")).source, "espresso");

@@ -7,7 +7,7 @@
       content="width=device-width,initial-scale=1,viewport-fit=cover"
     />
     <title>David · Running Coach</title>
-    <link rel="stylesheet" href="coach.css?v=16" />
+    <link rel="stylesheet" href="coach.css?v=17" />
   </head>
   <body>
     <main class="app-frame">
@@ -164,16 +164,14 @@
           </div>
           <!-- CHAT TAB -->
           <section id="chat" class="screen chat-screen" aria-label="Chat">
-            <div class="coach-session-head">
-              <div id="session-metrics" hidden>
-                <p class="session-pace"><strong id="session-pace"></strong> <small id="session-unit"></small></p>
-                <span id="session-distance"></span> · <span id="session-elapsed"></span>
-              </div>
-              <button type="button" class="icon-btn" id="scene-open" aria-label="Choose workout theme" aria-haspopup="dialog">
-                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-              </button>
+            <div id="session-metrics" hidden>
+              <p class="session-pace"><strong id="session-pace"></strong> <small id="session-unit"></small></p>
+              <span id="session-distance"></span> · <span id="session-elapsed"></span>
             </div>
-            <div id="workout-scene" hidden><strong id="scene-title"></strong><span id="scene-phase"></span></div>
+            <section id="workout-scene" aria-labelledby="scene-title" hidden>
+              <div class="world-head"><h2 id="scene-title"></h2><span id="scene-phase"></span></div>
+              <div id="scene-world"></div>
+            </section>
             <div id="critical-graph"></div>
             <div id="summary" class="end-summary" hidden></div>
             <div id="messages" class="messages" aria-live="polite">
@@ -303,12 +301,11 @@
 
     <dialog class="sheet" id="scene-library" aria-labelledby="library-title">
       <div class="sheet-handle" aria-hidden="true"></div>
-      <header class="sheet-header"><h2 id="library-title">Workout theme</h2>
+      <header class="sheet-header"><h2 id="library-title">Workout scenes</h2>
         <form method="dialog"><button class="sheet-circle-btn" aria-label="Close visual library">✕</button></form>
       </header>
       <p id="library-context"></p>
       <div class="sheet-scroll"><div id="scene-options"></div></div>
-      <footer class="sheet-footer"><button type="button" class="subaction" id="scene-shuffle">Surprise me</button></footer>
     </dialog>
 
     <!-- SCREEN 03: PROFILE & SETTINGS SHEET -->
@@ -386,7 +383,7 @@
         </div>
 
         <button type="button" class="profile-row" id="profile-scenes" aria-haspopup="dialog">
-          <span class="profile-row-copy"><strong>Workout visuals</strong><small id="profile-scene-name">Surprise me</small></span>
+          <span class="profile-row-copy"><strong>Workout scene</strong><small id="profile-scene-name">Assigned at start</small></span>
           <span class="profile-row-action">Browse ›</span>
         </button>
 
@@ -606,8 +603,9 @@
     <script src="voice.js?v=12"></script>
     <script src="workout.js?v=14"></script>
     <script src="track-map.js?v=7"></script>
-    <script src="session-timeline.js?v=2"></script>
+    <script src="session-timeline.js?v=3"></script>
+    <script src="workout-worlds.js?v=1"></script>
     <script src="coach-motion.js?v=1"></script>
-    <script src="coach.js?v=16"></script>
+    <script src="coach.js?v=17"></script>
   </body>
 </html>

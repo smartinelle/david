@@ -90,7 +90,7 @@ export function planTimeline(plan) {
     elapsed+=seconds;
     return '<rect x="'+x.toFixed(2)+'" y="'+(62-height)+'" width="'+(304*seconds/total).toFixed(2)+'" height="'+height+'" fill="'+(effort==='easy'?'#c2bcb1':'#ff5a1f')+'"/>';
   }).join('');
-  return {title:'Session plan',metric:'session_plan',source:'plan',totalSeconds:total,subtitle:plan.steps.join(' · '),
+  return {title:'Session plan',metric:'session_plan',source:'plan',totalSeconds:total,phases:blocks,subtitle:plan.steps.join(' · '),
     svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84">'+marks+'<text x="8" y="80" font-size="11">0</text><text x="312" y="80" text-anchor="end" font-size="11">'+endLabel+'</text></svg>',
     illustration:null};
 }

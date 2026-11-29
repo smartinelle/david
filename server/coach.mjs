@@ -62,7 +62,7 @@ const schema = {
     },
     sceneRequest: {
       type: "STRING", enum: ["none","shuffle", ...Object.keys(sceneTitles)],
-      description: "Change the current workout background only if the athlete asks. Another/random image means shuffle. The scene catalog is in athlete data. Kebab/döner means kebab, yoga means yoga, Berghain/club queue means club. Choose for the next workout if none is open. For an unavailable scene, offer the available choices. Requests about graph data, color, routes or workout changes alone leave the scene alone.",
+      description: "Change the current workout scene only if the athlete asks. Another/random image means shuffle. The scene catalog is in athlete data. Kebab/döner means kebab, Berghain/club queue means club. Choose for the next workout if none is open. For an unavailable scene, offer the available choices. Requests about graph data, color, routes or workout changes alone leave the scene alone.",
     },
     routeRequested: {
       type: "BOOLEAN",

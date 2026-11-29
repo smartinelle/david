@@ -1,5 +1,5 @@
 import pg from "pg";
-import { chooseScene, sceneCatalog, sceneTitles, workoutScene } from "./workout-scenes.mjs";
+import { availableScene, chooseScene, sceneCatalog, sceneTitles, workoutScene } from "./workout-scenes.mjs";
 import {planTimeline} from "./chart-library.mjs";
 import { createHash } from "node:crypto";
 
@@ -151,7 +151,7 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
   });
   return {
     owner: athlete,
-    nextScene: preference.rows[0]?.scene || null,
+    nextScene: availableScene(preference.rows[0]?.scene),
     ...(!forCoach && {sceneCatalog: sceneCatalog.map(({id, title, caption}) => ({id, title, caption}))}),
     weekly,
     ...(!forCoach && {planChart:planTimeline(plan)}),
@@ -290,7 +290,7 @@ async function insertWorkout(c, athlete, id, sport, plan) {
   const preference = await c.query("DELETE FROM david_next_scene WHERE athlete=$1 RETURNING scene", [athlete]);
   const { rows } = await c.query(
     "INSERT INTO david_workouts(athlete,id,sport,plan,scene) VALUES($1,$2,$3,$4,$5) RETURNING id,sport,changed,status,scene",
-    [athlete, id, sport, plan, preference.rows[0]?.scene || chooseScene()],
+    [athlete, id, sport, plan, availableScene(preference.rows[0]?.scene) || chooseScene()],
   );
   return rows[0];
 }
