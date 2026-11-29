@@ -19,7 +19,13 @@ const PERMISSIONS_POLICY =
 // - failuresOnly: only recordFailure() counts toward the window (sign-in)
 export const RATE_LIMITS = Object.freeze({
   turn: { perKeyConcurrent: 2, globalConcurrent: 12, maxRequests: 20, windowMs: 60_000 },
-  tts: { perKeyConcurrent: 2, globalConcurrent: 12, maxRequests: 40, windowMs: 60_000 },
+  // Chart artwork is drawn after the reply and can take a while. It has its own
+  // bucket so it never holds the slot the runner's next message needs.
+  illustrate: { perKeyConcurrent: 2, globalConcurrent: 6, maxRequests: 20, windowMs: 60_000 },
+  // The browser cancels a reply's audio when the next reply arrives, but the
+  // server finishes the cancelled synthesis anyway. Four per athlete leaves room
+  // for quick back-and-forth typing without a "needs a moment" error.
+  tts: { perKeyConcurrent: 4, globalConcurrent: 16, maxRequests: 40, windowMs: 60_000 },
   voiceToken: { perKeyConcurrent: 2, globalConcurrent: 12, maxRequests: 12, windowMs: 60_000 },
   customCoach: { perKeyConcurrent: 2, globalConcurrent: 6, maxRequests: 5, windowMs: 10 * 60_000 },
   access: { maxRequests: 10, windowMs: 15 * 60_000, failuresOnly: true },

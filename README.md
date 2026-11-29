@@ -51,7 +51,7 @@ Each invited tester receives a separate random access code. The host stores SHA-
 
 `fly.toml` keeps one machine running (`min_machines_running = 1`), so the first request after a quiet period does not wait for a cold start. Fly still stops and starts extra machines on demand.
 
-Rate limits live in `server/security.mjs`. They are keyed per signed-in athlete, or per IP before sign-in, so many testers on one Wi-Fi do not share a limit. Each athlete may have 2 coach replies and 2 voice requests in flight, and the server caps the total at 12 of each. Only failed sign-in attempts count toward the sign-in limit (10 per IP per 15 minutes), and a valid code always signs in. The limits are per machine and reset on deploy.
+Rate limits live in `server/security.mjs`. They are keyed per signed-in athlete, or per IP before sign-in, so many testers on one Wi-Fi do not share a limit. Each athlete may have 2 coach replies, 2 chart drawings and 4 voice requests in flight; the server caps the totals at 12 replies, 6 drawings and 16 voice requests. Only failed sign-in attempts count toward the sign-in limit (10 per IP per 15 minutes), and a valid code always signs in. The limits are per machine and reset on deploy.
 
 For an initial setup, import the production secrets from a private local file. The app name is set in `fly.toml`. Deploy one machine:
 
