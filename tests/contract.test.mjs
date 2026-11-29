@@ -292,3 +292,8 @@ test("a custom coach's voice and tagline follow how it should talk", async () =>
   assert.equal(taglineFromVibe("Gruff Berlin bear. Short sentences. Zero excuses."), "Gruff Berlin bear.");
   assert.ok(taglineFromVibe("a".repeat(30) + " " + "b".repeat(30)).length <= 49);
 });
+
+test("a fresh question never reuses an old saved chart", async () => {
+  const src = await (await import("node:fs/promises")).readFile(new URL("../server/coach.mjs", import.meta.url), "utf8");
+  assert.match(src, /if \(!pointsBack\) delete rawVisual\.savedChartId;/);
+});
