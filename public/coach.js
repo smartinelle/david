@@ -1452,10 +1452,22 @@
     return points;
   }
 
+  function hasConversation() {
+    return Boolean(thread.querySelector(".msg-user, .msg-coach, .chart-card, .msg-tool"));
+  }
+
   // The map is an inline card in the thread that opens the full-screen map.
   function renderRunCard(w, sensor) {
     const recap = w?.status === "finished" && w.changed >= chatStartedAt;
     if (!w || (w.status === "finished" && !recap)) return;
+    if (w.status === "finished" && !hasConversation()) {
+      const existing = runCards.get(w.id);
+      if (existing) {
+        existing.root.remove();
+        runCards.delete(w.id);
+      }
+      return;
+    }
     let card = runCards.get(w.id);
     if (!card) {
       const root = document.createElement("div");
@@ -1477,7 +1489,7 @@
       const foot = document.createElement("div");
       foot.className = "card-foot";
       const source = document.createElement("span");
-      source.textContent = "Recorded route";
+      source.textContent = "Recorded workout";
       const open = document.createElement("button");
       open.type = "button";
       open.className = "card-action quiet";
@@ -1488,19 +1500,21 @@
       hideGreeting();
       thread.append(root);
       scrollThread(true);
-      card = { root, svg, path, title, meta };
+      card = { root, svg, path, title, meta, source };
       runCards.set(w.id, card);
     }
     const ride = w.sport === "ride";
     const status = w.status === "finished" ? "" : w.status === "paused" ? " · paused" : " · recording";
     card.title.textContent = (ride ? "Ride" : "Run") + status;
     const parts = [];
-    if (w.track.length && w.distanceM > 0) parts.push(km(w.distanceM) + " km");
+    if (w.track.length && (w.distanceM || 0) >= 10) parts.push(km(w.distanceM) + " km");
     parts.push(clock(elapsedSeconds(w)));
     card.meta.textContent = parts.join(" · ");
     const points = trackPoints(w, sensor);
-    card.svg.toggleAttribute("hidden", points.length < 2); // SVG elements have no .hidden property
-    if (points.length >= 2) {
+    const hasRoute = points.length >= 2 && (w.distanceM || 0) >= 30;
+    card.source.textContent = hasRoute ? "Recorded route" : "Recorded workout";
+    card.svg.toggleAttribute("hidden", !hasRoute); // SVG elements have no .hidden property
+    if (hasRoute) {
       const lats = points.map((p) => p[0]);
       const lons = points.map((p) => p[1]);
       const cos = Math.cos((lats[0] * Math.PI) / 180);
@@ -1606,40 +1620,43 @@
     }
   }
 
+  let liveHeroShowsClock = false;
   function renderLiveClock() {
     if (!workout) return;
-    $("live-elapsed").textContent = clock(elapsedSeconds(workout));
+    const elapsed = clock(elapsedSeconds(workout));
+    $("live-elapsed").textContent = elapsed;
+    if (liveHeroShowsClock) $("live-hero").textContent = elapsed;
   }
 
   function renderLive(w, sensor) {
     if (!w) return;
     const ride = w.sport === "ride";
     const speed = speedReading(w, sensor);
-    renderLiveClock();
-    // No reading yet: a dim placeholder in the numeral's own shape, never a number.
     const reading = ride ? speed != null : speed != null && speed > 0.3;
-    $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
-    $("live-hero").classList.toggle("is-empty", !reading);
-    // No pace or speed worth showing: the hero takes no room at all.
-    $("live-hero").parentElement.hidden = !reading;
+    liveHeroShowsClock = !reading;
+    renderLiveClock();
+    if (reading) {
+      $("live-hero").textContent = ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
+    }
+    $("live-hero").classList.remove("is-empty");
+    $("live-hero").parentElement.hidden = false;
+    $("live-elapsed").hidden = liveHeroShowsClock;
     if (heardFor && heardFor !== w.id) {
       heardFor = null;
       $("live-heard").hidden = true;
     }
-    $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
+    $("live-hero-label").textContent = reading ? (ride ? "Speed km/h" : "Pace /km") : "Time";
     const delta = Number.isFinite(w.paceDeltaS) && w.paceDeltaS !== 0 && reading ? Math.round(w.paceDeltaS) : null;
     const deltaText = delta === null ? "" : (delta < 0 ? "−" : "+") + Math.abs(delta) + " s vs yesterday";
     if ($("live-delta").textContent !== deltaText) $("live-delta").textContent = deltaText;
     $("live-delta").hidden = !deltaText;
     $("live-hr-cell").hidden = !liveHr;
     $("live-hr").textContent = liveHr || "";
-    const hasDistance = w.track.length > 0;
+    const hasDistance = w.track.length > 0 && (w.distanceM || 0) >= 10;
     $("live-distance-cell").hidden = !hasDistance;
     $("live-distance").textContent = hasDistance ? km(w.distanceM) : "";
-    const points = trackPoints(w, sensor);
-    const note = w.status === "paused"
-      ? "Paused"
-      : sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see pace and distance." : speed == null ? "Waiting for a current speed reading…" : "");
+    const gpsNote = sensor.gpsStatus && !/^Waiting for/i.test(sensor.gpsStatus) ? sensor.gpsStatus : "";
+    const note = w.status === "paused" ? "Paused" : gpsNote;
     $("live-note").textContent = note;
     const paused = w.status === "paused";
     $("pause").setAttribute("aria-label", paused ? "Resume" : "Pause");
@@ -1799,6 +1816,13 @@
     finishPending = null;
     clearReaction();
     syncMode();
+    if (!hasConversation()) {
+      for (const [id, card] of runCards) {
+        card.root.remove();
+        runCards.delete(id);
+      }
+      showHome();
+    }
   };
   $("live-voice").onclick = toggleVoice;
   $("live-mute").onclick = () => setMuted(!muted);
