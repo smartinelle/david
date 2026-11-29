@@ -323,14 +323,21 @@ async function sculptCoach(athlete, id, { name, vibe, appearance, voiceStyle, ph
 async function generateVinylCoachImage({ name, vibe, appearance, photo }) {
   if (!process.env.GEMINI_API_KEY) throw statusError(503, "Custom coaches are unavailable right now.");
   const styleReference = await readFile(davidReferenceFile);
-  const look = appearance || `Athletic running coach with distinctive sporty running kit reflecting a "${vibe}" vibe.`;
-  const prompt = `Single collectible satin-matte vinyl figurine (premium designer Funko-inspired running coach toy) in the exact same toy line, oversized squarish softly rounded head, expressive glossy eyes, smooth satin-matte vinyl material, compact athletic body proportions, and soft studio lighting as the first attached reference figure, which is the style reference only.
-${photo ? "The second attached image is a photo of the person this figure portrays. Keep their recognisable features (face shape, hair style and colour, skin tone, facial hair, glasses) and dress them in running kit. Do not copy the photo's background, framing or pose.\n" : ""}Centered full-body front-facing standing pose with generous headroom and margin on a completely plain, seamless, evenly lit pure white (#FFFFFF) studio cyclorama background with only a faint contact shadow beneath the shoes, so the figure can be matted to a clean alpha cutout. Absolutely NO text, NO captions, NO track lines, NO borders, NO logos, NO packaging.
+  // With a photo the person in it decides the look; otherwise the text does.
+  const look = appearance || (photo ? "the person in the photo, in running kit"
+    : `Athletic running coach with distinctive sporty running kit reflecting a "${vibe}" vibe.`);
+  const prompt = `Single collectible satin-matte vinyl figurine (premium designer Funko-inspired running coach toy) in the exact same toy line, oversized squarish softly rounded head, expressive glossy eyes, smooth satin-matte vinyl material, compact athletic body proportions, and soft studio lighting as the STYLE REFERENCE figure. Take only the style from it, never its face, hair, skin or clothes.
+${photo ? "The figure portrays the person in the SUBJECT PHOTO and must be clearly recognisable as them: copy their hair colour, hair style and length, skin tone, eye colour, face shape, facial hair, glasses and any distinctive features exactly. Dress them in running kit. Ignore the photo's background, framing and pose.\n" : ""}Centered full-body front-facing standing pose with generous headroom and margin on a completely plain, seamless, evenly lit pure white (#FFFFFF) studio cyclorama background with only a faint contact shadow beneath the shoes, so the figure can be matted to a clean alpha cutout. Absolutely NO text, NO captions, NO track lines, NO borders, NO logos, NO packaging.
 New original running coach character named ${name}: ${look}
 Personality & posture vibe: ${vibe}.`;
+  // Label each image so the model can't mix up style and subject.
   const parts = [
+    { text: "STYLE REFERENCE (toy line, material and lighting only):" },
     { inlineData: { mimeType: "image/jpeg", data: styleReference.toString("base64") } },
-    ...(photo ? [{ inlineData: { mimeType: photo.mimeType, data: photo.data } }] : []),
+    ...(photo ? [
+      { text: "SUBJECT PHOTO (the person to portray):" },
+      { inlineData: { mimeType: photo.mimeType, data: photo.data } },
+    ] : []),
     { text: prompt },
   ];
   let response;

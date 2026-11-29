@@ -250,7 +250,7 @@ test("custom coaches sculpt in the background, once per request", { skip }, asyn
   assert.equal(ready.coach.voiceStyle, "calm-steady");
   assert.equal(ready.coach.motion, false);
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].contents[0].parts.length, 2);
+  assert.equal(requests[0].contents[0].parts.filter(p => p.inlineData).length, 1);
   assert.deepEqual(await startCustomCoach(input, athlete), { coachId: first.coachId, status: "ready" });
   const roster = await rosterFor(athlete);
   assert.equal(roster.filter(c => c.id === first.coachId).length, 1);
@@ -262,8 +262,9 @@ test("custom coaches sculpt in the background, once per request", { skip }, asyn
   const withPhoto = await startCustomCoach({ ...input, requestId: randomUUID(), photo: { mimeType: "image/png", data: TINY_PNG } }, athlete);
   assert.equal((await waitForJob(coachJob, athlete, withPhoto.coachId)).status, "ready");
   const parts = requests.at(-1).contents[0].parts;
-  assert.deepEqual(parts.map(p => p.inlineData?.mimeType ?? "text"), ["image/jpeg", "image/png", "text"]);
-  assert.match(parts[2].text, /photo of the person/);
+  assert.deepEqual(parts.map(p => p.inlineData?.mimeType ?? "text"), ["text", "image/jpeg", "text", "image/png", "text"]);
+  assert.match(parts[2].text, /SUBJECT PHOTO/);
+  assert.match(parts[4].text, /clearly recognisable/);
 
   // Failures are reported without vendor names.
   fail = true;
