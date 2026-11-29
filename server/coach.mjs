@@ -1,18 +1,15 @@
 import {sceneArt} from "./scene-art.mjs";
-import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
-import { rideChart, illustrateChart } from "./ride-chart.mjs";
-import { stateFor, chartCatalog, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
-import {chartColors, planTimeline, samePlan, updatedPlan, reviseChart} from "./chart-library.mjs";
+import { findCoach } from "./coaches.mjs";
+import { rideChart, illustrateChart, RECORDED_METRICS } from "./ride-chart.mjs";
+import { stateFor, chartCatalog, chatHistory, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
+import {chartColors, planTimeline, publicChart, samePlan, updatedPlan, reviseChart} from "./chart-library.mjs";
 import { plainScene, sceneCommand, sceneTitles } from "./workout-scenes.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
 
-const LEGACY_COACH_MAP = {
-  steady: "luca",
-  spark: "nia",
-  sarge: "gavid",
-  lab: "mei",
-};
+// Spoken replies stay below the speech cap (1200 characters in gradium.mjs),
+// so text-to-speech never cuts a reply off.
+export const MAX_REPLY_CHARS = 600;
 
 const VALID_REACTIONS = new Set([
   "none",
@@ -21,12 +18,7 @@ const VALID_REACTIONS = new Set([
   "celebrate",
   "thinking",
 ]);
-const VALID_METRICS = new Set([
-  "hr_comparison",
-  "pace_trend",
-  "weekly_distance",
-  "recovery",
-]);
+const VALID_METRICS = new Set(Object.keys(RECORDED_METRICS));
 
 const MODEL_NAME_RE = /^[a-zA-Z0-9._-]{1,80}$/;
 
@@ -37,6 +29,8 @@ const audioTypes = new Set([
   "audio/ogg",
 ]);
 
+const UNAVAILABLE = "David couldn't answer that. Try again.";
+
 const schema = {
   type: "OBJECT",
   required: ["reply", "transcript", "planMinutes", "planSteps", "planGroups", "reaction", "visual", "workoutIntent"],
@@ -44,7 +38,7 @@ const schema = {
     reply: {
       type: "STRING",
       description:
-        "A concise spoken answer based on the supplied measured data.",
+        "A concise spoken answer based on the supplied measured data, at most " + MAX_REPLY_CHARS + " characters.",
     },
     transcript: {
       type: "STRING",
@@ -103,15 +97,15 @@ const schema = {
         needed: {
           type: "BOOLEAN",
           description:
-            "True when asked to show the plan, visualize intervals, recall or edit a saved chart. Otherwise true when the runner explicitly asks for a chart/graph OR asks a question about their heart rate, pace, weekly distance, or recovery vs normal/baseline. Must be FALSE for greetings, casual check-ins, or casual planning without a visual request.",
+            "True when asked to show the plan, visualize intervals, recall or edit a saved chart. Otherwise true when the runner explicitly asks for a chart/graph OR asks a question about their heart rate, speed or weekly distance over time. Must be FALSE for greetings, casual check-ins, or casual planning without a visual request.",
         },
         savedChartId: {type:"STRING", description:"For a request to reopen or restyle a saved graph, copy its exact id from savedCharts. Omit for a newly measured or planned graph."},
         color: {type:"STRING", enum:chartColors, description:"Series color, only when requested."},
         title: {type:"STRING", description:"Replacement chart title, only for explicit rename requests."},
         metric: {
           type: "STRING",
-          enum: ["hr_comparison", "pace_trend", "weekly_distance", "recovery", "session_plan"],
-          description: "Required when needed is true. Choose the dataset for this graph.",
+          enum: [...VALID_METRICS, "session_plan"],
+          description: "Required when needed is true. hr_comparison: recorded heart rate over the workout. pace_trend: recorded speed in km/h over the workout. weekly_distance: recorded km per day for the last 7 days. session_plan: the planned efforts.",
         },
       },
     },
@@ -123,15 +117,6 @@ export class CoachError extends Error {
     super(message);
     this.status = status;
   }
-}
-
-function lookupCoach(coachInput) {
-  if (typeof coachInput !== "string" || !coachInput.trim()) return null;
-  const direct = getCoach(coachInput);
-  if (direct) return direct;
-  const mappedId = LEGACY_COACH_MAP[coachInput.trim().toLowerCase()];
-  if (mappedId) return getCoach(mappedId);
-  return null;
 }
 
 export function liveReadings(snapshot, workout, now = Date.now()) {
@@ -158,10 +143,56 @@ export function quickReadout(text, live) {
   const {heartRateBpm, speedKmh, paceSecondsPerKm} = live;
   const values = {
     hr: heartRateBpm === null ? "I don’t have a fresh heart-rate reading." : "Your heart rate is " + heartRateBpm + " beats per minute.",
-    speed: speedKmh === null ? "I don’t have a fresh GPS speed." : "Your speed is " + speedKmh + " kilometres per hour.",
+    speed: speedKmh === null ? "I don’t have a fresh GPS speed." : "Your speed is " + speedKmh.toFixed(1) + " kilometres per hour.",
     pace: paceSecondsPerKm === null ? "I don’t have a current moving pace." : "Your pace is " + Math.floor(paceSecondsPerKm / 60) + " minutes " + paceSecondsPerKm % 60 + " seconds per kilometre.",
   };
   return [...new Set(match.slice(1).filter(Boolean).map(k => k === "heart rate" ? "hr" : k))].map(k => values[k]).join(" ");
+}
+
+// Keep a spoken reply under the cap, ending on a sentence where possible.
+export function capReply(text, max = MAX_REPLY_CHARS) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const sentence = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  if (sentence >= max / 2) return cut.slice(0, sentence + 1);
+  const space = cut.lastIndexOf(" ", max - 1);
+  return (space > 0 ? cut.slice(0, space) : cut.slice(0, max - 1)).replace(/[\s,;:–-]+$/, "") + "…";
+}
+
+// When no chart is attached, drop sentences that point at one, so the runner
+// is never told to look at a graph that isn't there.
+export function withoutChartClaims(reply) {
+  const sentences = reply.match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [reply];
+  const kept = sentences.filter(s => !(/\b(?:chart|graph|plot|visual|diagram)s?\b/i.test(s)
+    && /\b(?:here|show|showing|shown|display|displaying|pull(?:ed|ing)? up|see|look|below|above|screen)\b/i.test(s)));
+  return kept.join("").trim() || "I don’t have recorded data for that graph yet.";
+}
+
+// Every answer leaves the server in one shape, including readouts, scene
+// commands and replays of turns stored by older builds.
+export function publicAnswer(answer) {
+  if (!answer || typeof answer !== "object") return answer;
+  return {
+    ...answer,
+    reply: typeof answer.reply === "string" ? answer.reply : "",
+    transcript: typeof answer.transcript === "string" ? answer.transcript : "",
+    planMinutes: Number.isInteger(answer.planMinutes) ? answer.planMinutes : 0,
+    planSteps: Array.isArray(answer.planSteps) ? answer.planSteps : [],
+    planGroups: Array.isArray(answer.planGroups) ? answer.planGroups : null,
+    reaction: VALID_REACTIONS.has(answer.reaction) ? answer.reaction : "none",
+    reactionClip: typeof answer.reactionClip === "string" ? answer.reactionClip : null,
+    routeRequested: answer.routeRequested === true,
+    chart: publicChart(answer.chart),
+  };
+}
+
+function baseAnswer(id, coach, voice) {
+  return {
+    turnId: id, reply: "", transcript: "", planMinutes: 0, planSteps: [], planGroups: null,
+    reaction: "none", reactionClip: null, coachId: coach.id, coachName: coach.name,
+    voiceId: voice.voiceId, voiceStyle: voice.styleId, routeRequested: false, chart: null,
+  };
 }
 
 export async function coachTurn(input, athlete) {
@@ -178,32 +209,18 @@ export async function coachTurn(input, athlete) {
   if (input.action === "illustrate") {
     const existing = await cachedTurn(athlete, input.turnId);
     if (!existing?.chart) throw new CoachError(404, "Chart unavailable.");
-    if (!existing.chart.illustrationTurnId) return existing.chart;
+    if (!existing.chart.illustrationTurnId) return publicChart(existing.chart);
     const chart = await illustrateChart(existing.chart);
-    return saveChart(athlete, input.turnId, chart);
+    return publicChart(await saveChart(athlete, input.turnId, chart));
   }
 
-  const requestedCoach = input.coach || input.coachId || "david";
-  const coach = lookupCoach(requestedCoach) || (await rosterFor(athlete)).find(c => c.id === requestedCoach) || listCoaches()[0];
-  if (!coach) {
-    throw new CoachError(400, "Choose a coach.");
-  }
+  const coach = await findCoach(athlete, input.coach ?? input.coachId ?? "david");
+  if (!coach) throw new CoachError(400, "That coach isn't available any more.");
 
   const { text, audio } = input;
   const id = input.turnId || randomUUID();
   const existing = await cachedTurn(athlete, id);
-  if (existing) return existing;
-  const [state, savedCharts] = await Promise.all([
-    stateFor(athlete, { forCoach: true }),
-    chartCatalog(athlete),
-  ]);
-  const sessionTurns = Number.isFinite(input.chatStartedAt)
-    ? state.turns.filter(turn => new Date(turn.at).getTime() >= input.chatStartedAt)
-    : state.turns;
-  const history = sessionTurns.slice(-6).flatMap((t) => [
-    { role: "user", text: t.message },
-    { role: "model", text: t.answer.reply },
-  ]);
+  if (existing) return publicAnswer(existing);
   const hasText =
     typeof text === "string" && text.trim().length > 0 && text.length <= 1500;
   const hasAudio =
@@ -212,29 +229,36 @@ export async function coachTurn(input, athlete) {
     audio.data.length > 0 &&
     audio.data.length <= 4_000_000 &&
     /^[A-Za-z0-9+/]+=*$/.test(audio.data);
-
-  if (
-    hasText === hasAudio ||
-    !Array.isArray(history) ||
-    history.length > 12 ||
-    history.some(
-      (m) =>
-        !m ||
-        !["user", "model"].includes(m.role) ||
-        typeof m.text !== "string" ||
-        m.text.length > 3000,
-    )
-  ) {
+  if (hasText === hasAudio) {
     throw new CoachError(400, "Send one message or a short voice recording.");
   }
 
+  const chatStartedAt = Number.isFinite(input.chatStartedAt) ? input.chatStartedAt : null;
+  const [state, savedCharts, sessionTurns] = await Promise.all([
+    stateFor(athlete, { forCoach: true, chatStartedAt }),
+    chartCatalog(athlete),
+    chatHistory(athlete, coach.id, chatStartedAt),
+  ]);
+  const history = sessionTurns.flatMap((t) => [
+    { role: "user", text: String(t.message).slice(0, 3000) },
+    { role: "model", text: String(t.answer.reply || "").slice(0, 3000) },
+  ]);
+  const lastStartOffer = sessionTurns.at(-1)?.answer.offeredSport || null;
+
   const w = state.workout;
+  const planChart = planTimeline(state.plan);
   const context = {
     live: liveReadings(input.live, w),
     scenes: sceneTitles,
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
-    lastStartOffer: sessionTurns.at(-1)?.answer.offeredSport || null,
+    lastStartOffer,
     plan: state.plan,
+    chartsWithData: {
+      hr_comparison: Boolean(w?.hr.length),
+      pace_trend: Boolean(w?.speed.length),
+      weekly_distance: true,
+      session_plan: Boolean(planChart),
+    },
     savedCharts,
     recent: state.recent,
     weeklyKm: state.weekly,
@@ -256,121 +280,123 @@ export async function coachTurn(input, athlete) {
       ]),
       speedKmhByMinute: thin(w.speed, 25).map(([t, v]) => [
         Number(((t - w.started) / 60000).toFixed(2)),
-        Math.round(v * 3.6),
+        Number((v * 3.6).toFixed(1)),
       ]),
     },
   };
   const resolvedVoice = resolveVoice({ coach });
-  const override = process.env.GEMINI_COACH_MODEL || "";
-  const model = MODEL_NAME_RE.test(override)
-    ? override
-    : "gemini-3.1-flash-lite";
-  const instructions =
-    coach.personaPrompt +
-    " Reply in the athlete’s language in one to three sentences. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Strava and Apple Watch are disconnected. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. Do not claim that an image was displayed in your spoken reply. Request a visual when it helps, and set its time window from the question. Athlete data: " +
-    JSON.stringify(context);
+  const answer = baseAnswer(id, coach, resolvedVoice);
   const openWorkout = w && w.status !== "finished";
+
   const requestedScene = sceneCommand(text);
   const readout = requestedScene === "shuffle" ? (openWorkout ? "Here’s a different scene." : "I’ll surprise you when you start.")
     : requestedScene === plainScene ? "I’ll show the standard workout chart."
     : requestedScene ? (openWorkout ? "Here’s " : "Your next workout gets ") + sceneTitles[requestedScene]
     : quickReadout(text, context.live);
   if (readout) {
-    return saveTurn(athlete, id, text.trim(), {
-      turnId:id, reply:readout, transcript:"", planMinutes:0, planSteps:[], reaction:"none", chart:null,
-      coachId:coach.id, coachName:coach.name, voiceId:resolvedVoice.voiceId, voiceStyle:resolvedVoice.styleId,
-    }, openWorkout ? w.id : null, null, requestedScene);
+    answer.reply = readout;
+    // A readout doesn't answer a start offer, so "start" still works after it.
+    if (lastStartOffer && !openWorkout) answer.offeredSport = lastStartOffer;
+    return publicAnswer(await saveTurn(athlete, id, text.trim(), answer, openWorkout ? w.id : null, null, requestedScene));
   }
   if (!process.env.GEMINI_API_KEY) {
-    throw new CoachError(503, "Coach service is not configured.");
+    throw new CoachError(503, "Coaching is unavailable right now.");
   }
 
-  const response = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(model) +
-      ":generateContent",
-    {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(30000),
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": process.env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: instructions }] },
-        contents: [
-          ...history.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
-          {
-            role: "user",
-            parts: hasAudio
-              ? [
-                  {
-                    text: "Listen to the attached recording. First transcribe the spoken words faithfully into the transcript field (including if they are a question). Then answer those words as the coach in reply, setting reaction and visual appropriately.",
-                  },
-                  { inlineData: audio },
-                ]
-              : [{ text: text.trim() }],
-          },
-        ],
-        generationConfig: {
-          ...(model === "gemini-3.1-flash-lite" ? {thinkingConfig:{thinkingLevel:"MINIMAL"}} : {}),
-          responseMimeType: "application/json",
-          responseSchema: schema,
+  const override = process.env.GEMINI_COACH_MODEL || "";
+  const model = MODEL_NAME_RE.test(override)
+    ? override
+    : "gemini-3.1-flash-lite";
+  const instructions =
+    coach.personaPrompt +
+    " Reply in the athlete’s language in one to three sentences, at most " + MAX_REPLY_CHARS + " characters. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Speeds are in kilometres per hour with one decimal. There is no training history beyond the recorded workouts supplied here. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a plan using sport and timed steps; change it only when agreed. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. For voice faithfully transcribe the words. Use session_plan for a visual of planned efforts, including a graph of the whole session after discussing intervals. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling set visual.needed and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. chartsWithData says which graphs have recorded data; if the requested one has none, say it hasn’t been recorded yet. Never say in your reply that a chart, graph or image is shown, displayed or below; the app adds a graph beside your reply only when there is data for it. Request a visual when it helps, and set its time window from the question. Athlete data: " +
+    JSON.stringify(context);
+
+  let response;
+  try {
+    response = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/" +
+        encodeURIComponent(model) +
+        ":generateContent",
+      {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": process.env.GEMINI_API_KEY,
         },
-      }),
-    },
-  );
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: instructions }] },
+          contents: [
+            ...history.map((m) => ({ role: m.role, parts: [{ text: m.text }] })),
+            {
+              role: "user",
+              parts: hasAudio
+                ? [
+                    {
+                      text: "Listen to the attached recording. First transcribe the spoken words faithfully into the transcript field (including if they are a question). Then answer those words as the coach in reply, setting reaction and visual appropriately.",
+                    },
+                    { inlineData: audio },
+                  ]
+                : [{ text: text.trim() }],
+            },
+          ],
+          generationConfig: {
+            ...(model === "gemini-3.1-flash-lite" ? {thinkingConfig:{thinkingLevel:"MINIMAL"}} : {}),
+            responseMimeType: "application/json",
+            responseSchema: schema,
+          },
+        }),
+      },
+    );
+  } catch {
+    throw new CoachError(502, UNAVAILABLE);
+  }
 
   if (!response.ok) {
-    throw new CoachError(
-      response.status === 429 ? 429 : 502,
-      response.status === 429
-        ? "Coach quota reached. Try again shortly."
-        : "Gemini could not answer this turn.",
-    );
+    throw response.status === 429
+      ? new CoachError(429, "David needs a moment. Try again shortly.")
+      : new CoachError(502, UNAVAILABLE);
   }
-
-  const result = await response.json();
-  const raw = result.candidates?.[0]?.content?.parts
-    ?.filter((p) => p.text && !p.thought)
-    .map((p) => p.text)
-    .join("");
-  if (!raw) throw new CoachError(502, "No reply received. Please try again.");
 
   let turn;
   try {
+    const result = await response.json();
+    const raw = result.candidates?.[0]?.content?.parts
+      ?.filter((p) => p.text && !p.thought)
+      .map((p) => p.text)
+      .join("");
     turn = JSON.parse(raw);
   } catch {
-    throw new CoachError(502, "Could not parse the coach reply.");
+    throw new CoachError(502, UNAVAILABLE);
   }
 
   if (
-    typeof turn.reply !== "string" ||
+    typeof turn?.reply !== "string" ||
     !turn.reply.trim() ||
     typeof turn.transcript !== "string"
   ) {
-    throw new CoachError(502, "Could not read the coach reply.");
+    throw new CoachError(502, UNAVAILABLE);
   }
 
-  const rawVisual = turn.visual || {};
-  const visualMetric = VALID_METRICS.has(rawVisual.metric)
-    ? rawVisual.metric
-    : "hr_comparison";
+  const rawVisual = turn.visual && typeof turn.visual === "object" ? turn.visual : {};
   const proposed = updatedPlan(turn);
   const revision = samePlan(proposed, state.plan) ? null : proposed;
   let chart = null;
   if (!revision && rawVisual.needed && rawVisual.savedChartId) {
-    if (context.savedCharts.some(c => c.id === rawVisual.savedChartId)) {
+    // An unknown id never falls back to a different chart.
+    if (savedCharts.some(c => c.id === rawVisual.savedChartId)) {
       const original = await cachedTurn(athlete, rawVisual.savedChartId);
       if (original?.chart) chart = reviseChart(original.chart, rawVisual.savedChartId, rawVisual);
     }
   } else if (revision || (rawVisual.needed && rawVisual.metric === "session_plan")) {
     const saved = !revision && state.plan?.chartTurnId ? await cachedTurn(athlete, state.plan.chartTurnId) : null;
     chart = saved?.chart || planTimeline(revision || state.plan);
-  } else if (rawVisual.needed) {
+  } else if (rawVisual.needed && VALID_METRICS.has(rawVisual.metric)) {
+    // An unknown metric gets no chart rather than a substitute one.
     chart = await rideChart(
-        visualMetric,
+        rawVisual.metric,
         w,
         state.weekly,
         Math.min(86400, Math.max(0, Number(rawVisual.windowSeconds) || 0)),
@@ -378,39 +404,30 @@ export async function coachTurn(input, athlete) {
       );
   }
   const reaction = VALID_REACTIONS.has(turn.reaction) ? turn.reaction : "none";
-  const reactionClip =
-    reaction !== "none" && coach.reactions?.[reaction]
-      ? coach.reactions[reaction]
-      : null;
+  const reply = capReply(rawVisual.needed && !chart ? withoutChartClaims(turn.reply) : turn.reply);
 
-  const answer = {
-    turnId: id,
-    reply: turn.reply.trim().slice(0, 3000),
+  Object.assign(answer, {
+    reply,
     transcript: turn.transcript.trim().slice(0, 1500),
     planMinutes: revision?.minutes || 0,
-    planGroups: revision?.groups,
-    reaction,
-    reactionClip,
-    coachId: coach.id,
-    coachName: coach.name,
-    voiceId: resolvedVoice.voiceId,
-    voiceStyle: resolvedVoice.styleId,
     planSteps: revision?.steps || [],
+    planGroups: revision?.groups || null,
+    reaction,
+    reactionClip: reaction !== "none" && coach.reactions?.[reaction] ? coach.reactions[reaction] : null,
     routeRequested: turn.routeRequested === true,
-    chart,
-  };
+    chart: publicChart(chart),
+  });
   const utterance = (hasText ? text : turn.transcript).trim();
   const canStart = !w || w.status === "finished";
-  const offer = sessionTurns.at(-1)?.answer.offeredSport;
   const intent = turn.workoutIntent;
   let startSport = null;
   if (canStart) {
-    if (/^start[.!]?$/i.test(utterance)) startSport = offer || (intent === "start_ride" ? "ride" : intent === "start_run" ? "run" : context.selectedSport);
-    else if (intent === "confirm_start") startSport = offer;
+    if (/^start[.!]?$/i.test(utterance)) startSport = lastStartOffer || (intent === "start_ride" ? "ride" : intent === "start_run" ? "run" : context.selectedSport);
+    else if (intent === "confirm_start") startSport = lastStartOffer;
     else if (intent === "start_run" || intent === "start_ride") startSport = intent.slice(6);
     if (!startSport && (intent === "offer_run" || intent === "offer_ride")) answer.offeredSport = intent.slice(6);
   }
-  return saveTurn(
+  return publicAnswer(await saveTurn(
     athlete,
     id,
     hasText ? text.trim() : answer.transcript,
@@ -418,5 +435,6 @@ export async function coachTurn(input, athlete) {
     openWorkout ? w.id : null,
     startSport,
     (turn.sceneRequest === "shuffle" || Object.hasOwn(sceneTitles, turn.sceneRequest)) ? turn.sceneRequest : null,
-  );
+    chatStartedAt,
+  ));
 }

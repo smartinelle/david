@@ -1,6 +1,6 @@
 import pg from "pg";
 import { availableScene, chooseScene, plainScene, sceneCatalog, sceneTitles, workoutScene } from "./workout-scenes.mjs";
-import {planTimeline} from "./chart-library.mjs";
+import {planTimeline, publicChart} from "./chart-library.mjs";
 import { createHash } from "node:crypto";
 
 const pool = new pg.Pool({
@@ -36,7 +36,9 @@ CREATE TABLE IF NOT EXISTS david_samples (
   segment text NOT NULL, PRIMARY KEY(athlete,workout,id),
   FOREIGN KEY(athlete,workout) REFERENCES david_workouts(athlete,id)
 );
-CREATE INDEX IF NOT EXISTS david_track ON david_samples(athlete,workout,at);`;
+CREATE INDEX IF NOT EXISTS david_track ON david_samples(athlete,workout,at);
+-- Charts stored by older builds carried the internal illustration prompt.
+UPDATE david_turns SET answer = answer #- '{chart,artPrompt}' WHERE answer->'chart' ? 'artPrompt';`;
 export const problem = (status, message) =>
   Object.assign(new Error(message), { status });
 export function athleteId(code) {
@@ -93,38 +95,51 @@ function planFromAnswer(answer) {
   return { minutes: answer.planMinutes, steps: answer.planSteps || [], groups: answer.planGroups, description: answer.reply };
 }
 
-async function planFor(c, athlete) {
+// A saved plan only counts if it was set in the current chat or the last
+// 12 hours, so a forgotten plan from last week never attaches to a new run.
+const PLAN_WINDOW_MS = 12 * 3600 * 1000;
+async function planFor(c, athlete, chatStartedAt = null) {
+  const since = Math.min(Date.now() - PLAN_WINDOW_MS, Number.isFinite(chatStartedAt) ? chatStartedAt : Infinity);
   const { rows } = await c.query(
-    "SELECT answer FROM david_turns WHERE athlete=$1 AND (answer->>'planMinutes')::int > 0 ORDER BY at DESC LIMIT 1",
-    [athlete],
+    `SELECT answer FROM david_turns WHERE athlete=$1 AND (answer->>'planMinutes')::int > 0
+     AND at >= to_timestamp($2::double precision / 1000) ORDER BY at DESC LIMIT 1`,
+    [athlete, since],
   );
   const a = rows[0]?.answer;
   return a
     ? {...planFromAnswer(a), chartTurnId:a.chart?.metric === "session_plan" ? a.turnId : undefined}
     : null;
 }
-export async function stateFor(athlete, { forCoach = false } = {}) {
+
+// Weekly distance is counted per calendar day in Berlin, the beta's time zone.
+export const WEEK_TIME_ZONE = "Europe/Berlin";
+
+export async function stateFor(athlete, { forCoach = false, chatStartedAt = null } = {}) {
   await init();
   const [turns, workouts, plan, days, preference, completed] = await Promise.all([
-    pool.query(
-      forCoach
-        ? "SELECT at,message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 6"
-        : "SELECT workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
+    forCoach ? null : pool.query(
+      "SELECT workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
       [athlete],
     ),
     pool.query(
       "SELECT * FROM david_workouts WHERE athlete=$1 ORDER BY started DESC LIMIT 8",
       [athlete],
     ),
-    planFor(pool, athlete),
+    planFor(pool, athlete, chatStartedAt),
     pool.query(
-      "SELECT (started AT TIME ZONE 'UTC')::date::text AS day,sum(distance_m) AS meters FROM david_workouts WHERE athlete=$1 AND status='finished' AND started >= (current_date - 6) GROUP BY 1",
-      [athlete],
+      `SELECT d::date::text AS day, coalesce(sum(w.distance_m), 0) AS meters
+       FROM generate_series((now() AT TIME ZONE $2)::date - 6, (now() AT TIME ZONE $2)::date, interval '1 day') AS d
+       LEFT JOIN david_workouts w ON w.athlete=$1 AND w.status='finished'
+         AND (w.started AT TIME ZONE $2)::date = d::date
+       GROUP BY d ORDER BY d`,
+      [athlete, WEEK_TIME_ZONE],
     ),
     pool.query("SELECT scene FROM david_next_scene WHERE athlete=$1", [athlete]),
     forCoach ? null : pool.query(
-      `SELECT sport,started,elapsed_ms,distance_m FROM david_workouts
-       WHERE athlete=$1 AND status='finished' ORDER BY started DESC,id DESC LIMIT 30`,
+      `SELECT w.sport,w.started,w.elapsed_ms,w.distance_m,h.avg_hr,h.peak_hr FROM david_workouts w
+       LEFT JOIN LATERAL (SELECT round(avg(s.hr))::int AS avg_hr, max(s.hr) AS peak_hr FROM david_samples s
+         WHERE s.athlete=w.athlete AND s.workout=w.id AND s.hr IS NOT NULL) h ON true
+       WHERE w.athlete=$1 AND w.status='finished' ORDER BY w.started DESC,w.id DESC LIMIT 30`,
       [athlete],
     ),
   ]);
@@ -137,19 +152,7 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
         )
       ).rows
     : [];
-  const weekly = Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(Date.now() - (6 - i) * 86400000)
-      .toISOString()
-      .slice(0, 10);
-    return {
-      day,
-      km: Number(
-        (
-          Number(days.rows.find((r) => r.day === day)?.meters || 0) / 1000
-        ).toFixed(2),
-      ),
-    };
-  });
+  const weekly = days.rows.map(({ day, meters }) => ({ day, km: Number((Number(meters) / 1000).toFixed(2)) }));
   return {
     owner: athlete,
     nextScene: availableScene(preference.rows[0]?.scene),
@@ -157,15 +160,16 @@ export async function stateFor(athlete, { forCoach = false } = {}) {
     weekly,
     ...(!forCoach && {planChart:planTimeline(plan)}),
     plan,
-    turns: turns.rows.reverse(),
+    ...(!forCoach && {turns: turns.rows.reverse().map(t => ({...t, answer: {...t.answer, chart: publicChart(t.answer.chart)}}))}),
     workout: w ? summarize(w, points) : null,
-    ...(!forCoach && {workoutHistory: completed.rows.map(({sport, started, elapsed_ms, distance_m}) => ({
-      sport, started, elapsedSeconds: Math.floor(elapsed_ms / 1000), distanceM: distance_m,
+    ...(!forCoach && {workoutHistory: completed.rows.map(({sport, started, elapsed_ms, distance_m, avg_hr, peak_hr}) => ({
+      sport, started: started.getTime(), elapsedSeconds: Math.floor(elapsed_ms / 1000), distanceM: distance_m,
+      avgHr: avg_hr ?? null, peakHr: peak_hr ?? null,
     }))}),
     recent: workouts.rows.map(({ id, sport, started, status, elapsed_ms }) => ({
       id,
       sport,
-      started,
+      started: started.getTime(),
       status,
       elapsedSeconds: Math.floor(elapsed_ms / 1000),
     })),
@@ -241,23 +245,26 @@ export function thin(points, count) {
         (_, i) => points[Math.round((i * (points.length - 1)) / (count - 1))],
       );
 }
-function validatedPoint(p) {
-  if (!p || typeof p !== "object") throw problem(400, "Invalid sample.");
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// One sensor reading, or null when it can't be stored. A bad reading is
+// dropped on its own so the rest of the batch still saves.
+export function validatedPoint(p) {
+  if (!p || typeof p !== "object" || !UUID_RE.test(p.id) || !UUID_RE.test(p.segment)) return null;
   const num = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
   const fix =
     num(p.lat, -90, 90) && num(p.lon, -180, 180) && num(p.accuracy, 0, 65);
   const hr = Number.isInteger(p.hr) && num(p.hr, 25, 245);
-  if ((!fix && !hr) || !num(p.at, 0, Date.now() + 60000))
-    throw problem(400, "Invalid sensor reading.");
+  if ((!fix && !hr) || !num(p.at, 0, Date.now() + 60000)) return null;
   return {
-    id: uuid(p.id),
+    id: p.id,
     at: new Date(p.at),
     hr: hr ? p.hr : null,
     lat: fix ? p.lat : null,
     lon: fix ? p.lon : null,
     accuracy: fix ? p.accuracy : null,
     speed: fix && num(p.speed, 0, 35) ? p.speed : null,
-    segment: uuid(p.segment),
+    segment: p.segment,
   };
 }
 async function updateRecordedDistance(c, w) {
@@ -295,32 +302,42 @@ async function insertWorkout(c, athlete, id, sport, plan) {
     await c.query("DELETE FROM david_next_scene WHERE athlete=$1", [athlete]);
   }
   const { rows } = await c.query(
-    "INSERT INTO david_workouts(athlete,id,sport,plan,scene) VALUES($1,$2,$3,$4,$5) RETURNING id,sport,changed,status,scene",
+    "INSERT INTO david_workouts(athlete,id,sport,plan,scene) VALUES($1,$2,$3,$4,$5) RETURNING id,sport,changed,status,scene,elapsed_ms",
     [athlete, id, sport, plan, scene || chooseScene()],
   );
   return rows[0];
 }
+
+const workoutStatus = row => ({
+  id: row.id, status: row.status, changed: row.changed.getTime(), elapsedMs: Number(row.elapsed_ms),
+});
+
+// Every action answers with what changed, so the client never has to refetch
+// the whole state to learn the new `changed` stamp or scene.
 export async function changeWorkout(athlete, input) {
   await init();
+  if (!input || typeof input !== "object") throw problem(400, "Unknown workout action.");
   const id = input.action === "scene" && input.id == null ? null : uuid(input.id);
   return transaction(async (c) => {
     await c.query("SELECT pg_advisory_xact_lock(hashtext($1))", [athlete]);
     if (input.action === "scene") {
       if (input.scene !== "shuffle" && !Object.hasOwn(sceneTitles, input.scene)) throw problem(400, "Choose a scene from the library.");
-      await setWorkoutScene(c, athlete, id, input.scene);
-      return;
+      const result = await setWorkoutScene(c, athlete, id, input.scene);
+      const sceneId = result.workoutScene?.id ?? result.nextScene;
+      return { saved: true, scene: sceneId ? { id: sceneId, title: sceneTitles[sceneId] } : null };
     }
     if (input.action === "start") {
       if (!["run", "ride"].includes(input.sport))
         throw problem(400, "Choose a run or ride.");
       const prev = await c.query(
-        "SELECT id FROM david_workouts WHERE athlete=$1 AND (id=$2 OR status<>'finished')",
+        "SELECT id,sport,status,changed,elapsed_ms FROM david_workouts WHERE athlete=$1 AND (id=$2 OR status<>'finished')",
         [athlete, id],
       );
-      if (prev.rows.some((r) => r.id === id)) return;
+      const replay = prev.rows.find((r) => r.id === id);
+      if (replay) return { saved: true, workout: { ...workoutStatus(replay), sport: replay.sport } };
       if (prev.rowCount) throw problem(409, "A workout is already open.");
-      await insertWorkout(c, athlete, id, input.sport, await planFor(c, athlete));
-      return;
+      const row = await insertWorkout(c, athlete, id, input.sport, await planFor(c, athlete, input.chatStartedAt));
+      return { saved: true, workout: { ...workoutStatus(row), sport: row.sport } };
     }
     const result = await c.query(
       "SELECT * FROM david_workouts WHERE athlete=$1 AND id=$2 FOR UPDATE",
@@ -333,11 +350,12 @@ export async function changeWorkout(athlete, input) {
         throw problem(400, "Invalid sample batch.");
       // Core Location can return a cached fix when recording starts. Delayed
       // uploads can also include a fix captured just after the workout ended.
-      const pts = input.points.map(validatedPoint).filter(p =>
+      const pts = input.points.map(validatedPoint).filter(p => p &&
         p.at.getTime() >= w.started.getTime() - 5000 &&
         (w.status !== "finished" || p.at.getTime() <= w.changed.getTime() + 1000)
       );
-      if (!pts.length) return;
+      const counts = { saved: true, accepted: pts.length, rejected: input.points.length - pts.length };
+      if (!pts.length) return counts;
       const inserted = await c.query(
         `INSERT INTO david_samples(athlete,workout,id,at,hr,lat,lon,speed,accuracy,segment)
         SELECT $1,$2,p.* FROM jsonb_to_recordset($3::jsonb) AS p(id uuid,at timestamptz,hr int,lat float8,lon float8,speed real,accuracy real,segment text)
@@ -346,13 +364,13 @@ export async function changeWorkout(athlete, input) {
       );
       if (w.status === "finished" && inserted.rowCount)
         await updateRecordedDistance(c, w);
-      return;
+      return counts;
     }
     const next = { pause: "paused", resume: "active", finish: "finished" }[
       input.action
     ];
     if (!next) throw problem(400, "Unknown workout action.");
-    if (w.status === next) return;
+    if (w.status === next) return { saved: true, workout: workoutStatus(w) };
     if (w.status === "finished")
       throw problem(409, "Workout already finished.");
     if (input.expectedChanged !== w.changed.getTime())
@@ -360,12 +378,13 @@ export async function changeWorkout(athlete, input) {
     if (next === "finished") {
       await updateRecordedDistance(c, w);
     }
-    await c.query(
+    const { rows } = await c.query(
       `UPDATE david_workouts SET status=$3, changed=clock_timestamp(),
       elapsed_ms=elapsed_ms+CASE WHEN status='active' THEN greatest(0,extract(epoch from (clock_timestamp()-changed))*1000)::bigint ELSE 0 END
-      WHERE athlete=$1 AND id=$2`,
+      WHERE athlete=$1 AND id=$2 RETURNING id,status,changed,elapsed_ms`,
       [athlete, id, next],
     );
+    return { saved: true, workout: workoutStatus(rows[0]) };
   });
 }
 export async function chartCatalog(athlete) {
@@ -377,6 +396,20 @@ export async function chartCatalog(athlete) {
   return result.rows;
 }
 
+// The coach only sees its own conversation in the current chat, so switching
+// coaches never leaks the previous coach's turns.
+export async function chatHistory(athlete, coachId, since = null, limit = 6) {
+  await init();
+  const { rows } = await pool.query(
+    `SELECT at,message,jsonb_build_object('reply',answer->'reply','offeredSport',answer->'offeredSport') AS answer
+     FROM david_turns WHERE athlete=$1 AND answer->>'coachId'=$2
+     AND ($3::double precision IS NULL OR at >= to_timestamp($3::double precision / 1000))
+     ORDER BY at DESC LIMIT $4`,
+    [athlete, coachId, Number.isFinite(since) ? since : null, limit],
+  );
+  return rows.reverse();
+}
+
 export async function cachedTurn(athlete, id) {
   await init();
   return (
@@ -386,7 +419,7 @@ export async function cachedTurn(athlete, id) {
     )
   ).rows[0]?.answer;
 }
-export async function saveTurn(athlete, id, message, answer, workout, startSport = null, sceneRequest = null) {
+export async function saveTurn(athlete, id, message, answer, workout, startSport = null, sceneRequest = null, chatStartedAt = null) {
   const insert = (c, linkedWorkout) => c.query(
     "INSERT INTO david_turns(athlete,id,message,answer,workout_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING",
     [athlete, id, message, answer, linkedWorkout],
@@ -408,7 +441,7 @@ export async function saveTurn(athlete, id, message, answer, workout, startSport
     }
     const open = await c.query("SELECT id,sport,changed,status,scene FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
     const row = open.rows[0] || await insertWorkout(c, athlete, id, startSport,
-      answer.planMinutes ? planFromAnswer(answer) : await planFor(c, athlete));
+      answer.planMinutes ? planFromAnswer(answer) : await planFor(c, athlete, chatStartedAt));
     if (changingScene) Object.assign(answer, await setWorkoutScene(c, athlete, row.id, sceneRequest));
     if (row.status === "active") answer.startedWorkout = { id:row.id, sport:row.sport, changed:row.changed.getTime() };
     await insert(c, row.id);

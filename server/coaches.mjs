@@ -262,6 +262,24 @@ export async function rosterFor(athlete) {
   return [...listCoaches(), ...await savedPersonas(athlete)];
 }
 
+// Older clients still send the first roster's ids.
+export const LEGACY_COACH_IDS = Object.freeze({
+  steady: "luca",
+  spark: "nia",
+  sarge: "gavid",
+  lab: "mei",
+});
+
+// Resolve a coach id (built-in, legacy alias or this athlete's own coach).
+// Returns null when the coach does not exist (any more).
+export async function findCoach(athlete, coachId) {
+  if (typeof coachId !== "string" || !coachId.trim()) return null;
+  const key = coachId.trim().toLowerCase();
+  const builtIn = getCoach(LEGACY_COACH_IDS[key] || key);
+  if (builtIn) return builtIn;
+  return (await rosterFor(athlete)).find((c) => c.id === coachId.trim()) || null;
+}
+
 export function getCoach(idOrName) {
   if (typeof idOrName !== "string" || !idOrName.trim()) return null;
   const key = idOrName.trim().toLowerCase();
