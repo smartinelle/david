@@ -1,0 +1,11 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!serve.mjs
+!api/
+!api/**
+!server/
+!server/**
+!public/
+!public/**

@@ -65,7 +65,9 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
             pairing = values["pairing"] ?? ""
         }
         #else
-        backend = URL(string: "https://david-run-coach.vercel.app/")
+        if let origin = Bundle.main.object(forInfoDictionaryKey: "DavidBackendOrigin") as? String {
+            backend = URL(string: origin)
+        }
         #endif
         sensors.backend = backend
         connect()

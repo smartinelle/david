@@ -8,6 +8,7 @@ const pool = new pg.Pool({
   max: 3,
   connectionTimeoutMillis: 7000,
 });
+pool.on("error", error => console.error("Idle workout database connection closed", error.code || error.name));
 let ready;
 const schema = `
 CREATE TABLE IF NOT EXISTS david_personas (

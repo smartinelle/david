@@ -44,6 +44,7 @@ AA0000000000000000000004 = {isa = PBXBuildFile; fileRef = AA00000000000000000000
     GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = David/WorkoutInfo.plist;
     INFOPLIST_KEY_UILaunchScreen_Generation = YES;
     EXCLUDED_SOURCE_FILE_NAMES = DevConfig.plist;
+    DAVID_BACKEND_ORIGIN = "https://david-run-coach.vercel.app/";
     INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
     INFOPLIST_KEY_NSMicrophoneUsageDescription = "Talk hands-free with your running coach. Spoken turns are sent to Gemini to generate a coaching reply.";
     INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.healthcare-fitness";
