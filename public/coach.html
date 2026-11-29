@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#FFFFFF" />
     <meta name="color-scheme" content="light" />
     <title>David</title>
-    <link rel="stylesheet" href="coach.css?v=20261129c" />
+    <link rel="stylesheet" href="coach.css?v=20261129d" />
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -190,7 +190,7 @@
         <button type="button" class="round-btn float" id="close-map" aria-label="Close map">
           <svg aria-hidden="true"><use href="#i-close"/></svg>
         </button>
-        <h2 id="map-title" class="map-title">Your run</h2>
+        <h2 id="map-title" tabindex="-1" autofocus class="map-title">Your run</h2>
         <button type="button" class="map-pill float" id="open-map" hidden>Plan a route</button>
       </header>
     </dialog>
@@ -199,7 +199,7 @@
     <dialog class="sheet sheet-picker" id="sheet-picker" aria-labelledby="picker-title">
       <div class="grabber" aria-hidden="true"></div>
       <header class="sheet-header">
-        <h2 id="picker-title">Choose your coach</h2>
+        <h2 id="picker-title" tabindex="-1" autofocus>Choose your coach</h2>
         <button type="button" class="close-btn" id="close-picker" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </header>
       <div class="picker-track" id="picker-track" aria-label="Coaches"></div>
@@ -226,7 +226,7 @@
         <button type="button" class="round-btn float-dark create-close" id="close-create" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         <div class="viewfinder">
           <div class="viewfinder-guide" aria-hidden="true"></div>
-          <h2 id="create-title">Point at anyone. Or anything.</h2>
+          <h2 id="create-title" tabindex="-1" autofocus>Point at anyone. Or anything.</h2>
         </div>
         <div class="shutter-row">
           <label class="round-btn float-dark library-btn" aria-label="Choose from library">
@@ -292,7 +292,7 @@
     <dialog class="sheet sheet-profile" id="sheet-profile" aria-labelledby="profile-title">
       <div class="grabber" aria-hidden="true"></div>
       <header class="sheet-header">
-        <h2 id="profile-title">Profile</h2>
+        <h2 id="profile-title" tabindex="-1" autofocus>Profile</h2>
         <button type="button" class="close-btn" id="close-profile" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </header>
       <div class="sheet-scroll">
@@ -364,7 +364,7 @@
     <dialog class="sheet" id="scene-library" aria-labelledby="library-title">
       <div class="grabber" aria-hidden="true"></div>
       <header class="sheet-header">
-        <h2 id="library-title">Workout scene</h2>
+        <h2 id="library-title" tabindex="-1" autofocus>Workout scene</h2>
         <button type="button" class="close-btn" id="close-library" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
       </header>
       <p id="library-context" class="sheet-lede"></p>
@@ -393,12 +393,12 @@
       <button type="button" class="btn-primary" id="onboarding-continue">Continue</button>
     </dialog>
 
-    <script src="api.js?v=20261129c"></script>
-    <script src="voice.js?v=20261129c"></script>
-    <script src="workout.js?v=20261129c"></script>
-    <script src="track-map.js?v=20261129c"></script>
-    <script src="session-timeline.js?v=20261129c"></script>
-    <script src="workout-worlds.js?v=20261129c"></script>
-    <script src="coach.js?v=20261129c"></script>
+    <script src="api.js?v=20261129d"></script>
+    <script src="voice.js?v=20261129d"></script>
+    <script src="workout.js?v=20261129d"></script>
+    <script src="track-map.js?v=20261129d"></script>
+    <script src="session-timeline.js?v=20261129d"></script>
+    <script src="workout-worlds.js?v=20261129d"></script>
+    <script src="coach.js?v=20261129d"></script>
   </body>
 </html>

@@ -217,7 +217,7 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
   font: 700 28px/34px var(--font-display); letter-spacing: -0.02em; text-wrap: balance;
   overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.home-title:focus, #onboarding-title:focus { outline: none; }
+.home-title:focus, #onboarding-title:focus, dialog h2[tabindex="-1"]:focus { outline: none; }
 .home-sub {
   margin: 8px 0 0; max-width: 100%; color: var(--v3-ink-2); font-size: 15px; line-height: 20px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
