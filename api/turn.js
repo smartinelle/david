@@ -1,6 +1,6 @@
 import {owner} from "./workout.js";
 import { CoachError, coachTurn } from "../server/coach.mjs";
-import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
+import { requireAuth } from "../server/beta-auth.mjs";
 import {
   applySecurityHeaders,
   enforceLimit,
@@ -10,10 +10,7 @@ import {
 export default async function turn(req, res) {
   applySecurityHeaders(res, { isHttps: true, isApi: true });
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
-  if (!authenticated(req)) {
-    return res.status(401).json({ error: "Reopen David and enter your beta invitation code." });
-  }
-  if (!sameOrigin(req)) return res.status(403).json({ error: "Origin mismatch." });
+  if (!requireAuth(req, res)) return;
   const ct = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
   if (ct !== "application/json") return res.status(415).json({ error: "Use JSON." });
 
