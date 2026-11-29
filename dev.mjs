@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {createGradiumToken} from "./server/gradium.mjs";
-import { listVoiceStyles, resolveVoice, synthesizeSpeech } from "./server/gradium.mjs";
+import { listVoiceStyles, pipeSpeech, resolveVoice, streamSpeech, synthesizeSpeech } from "./server/gradium.mjs";
 import {
   applySecurityHeaders,
   enforceLimit,
@@ -257,13 +257,24 @@ async function handle(request, response) {
       }
       try {
         const input = await readJsonBody(request, 50_000);
-        const result = await synthesizeSpeech({
+        // A cancelled reply stops its synthesis and frees its slots (see api/tts.js).
+        const disconnected = new AbortController();
+        response.on("close", () => {
+          disconnected.abort();
+          limit.release();
+        });
+        const speech = {
+          signal: disconnected.signal,
           text: input.text,
           voiceId: input.voiceId,
           style: input.style || input.voiceStyle,
           coach: (await findCoach(owner, input.coach)) || input.coach,
           outputFormat: input.format || input.outputFormat || "wav",
-        });
+        };
+        if (input.stream === true) {
+          return await pipeSpeech(await streamSpeech(speech), response);
+        }
+        const result = await synthesizeSpeech(speech);
         response.writeHead(200, {
           "Content-Type": result.contentType,
           "Content-Length": result.audio.length,

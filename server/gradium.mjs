@@ -9,6 +9,8 @@ const FORMAT_CONTENT_TYPES = Object.freeze({
   wav: "audio/wav",
   opus: "audio/ogg",
   pcm: "audio/pcm",
+  pcm_24000: "audio/pcm",
+  pcm_16000: "audio/pcm",
 });
 
 export const VOICE_STYLES = [
@@ -184,6 +186,129 @@ function normalizeSpeechText(text) {
     .slice(0, 1200);
 }
 
+// Sample rate of each raw PCM format (16-bit signed little-endian mono).
+const PCM_RATES = Object.freeze({ pcm: 48000, pcm_24000: 24000, pcm_16000: 16000 });
+
+function ttsError(message, status) {
+  return Object.assign(new Error(message), { status });
+}
+
+// The voice service synthesizes only a couple of requests at once per key; a
+// third concurrent request fails immediately. Queue them here (FIFO) so several
+// runners at once all hear their replies, a little later instead of never.
+const UPSTREAM_SLOTS = Math.max(1, Number(process.env.TTS_UPSTREAM_SLOTS) || 2);
+const SLOT_WAIT_MS = 8000;
+const BUSY = "David's voice is busy. The reply is in the chat.";
+let slotsInUse = 0;
+const slotQueue = [];
+
+function abortError() {
+  return Object.assign(new Error("Speech request cancelled."), { name: "AbortError", status: 499 });
+}
+
+/** Resolves with an idempotent release() once one of the upstream slots is free. */
+export function acquireSpeechSlot(signal, waitMs = SLOT_WAIT_MS) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
+    const grant = () => {
+      slotsInUse += 1;
+      let released = false;
+      resolve(() => {
+        if (released) return;
+        released = true;
+        slotsInUse -= 1;
+        const next = slotQueue.shift();
+        if (next) next.grant();
+      });
+    };
+    if (slotsInUse < UPSTREAM_SLOTS && slotQueue.length === 0) return grant();
+    const waiter = {
+      grant: () => {
+        clearTimeout(waiter.timer);
+        signal?.removeEventListener("abort", waiter.cancel);
+        grant();
+      },
+      cancel: () => {
+        clearTimeout(waiter.timer);
+        const index = slotQueue.indexOf(waiter);
+        if (index >= 0) slotQueue.splice(index, 1);
+        reject(abortError());
+      },
+    };
+    waiter.timer = setTimeout(() => {
+      const index = slotQueue.indexOf(waiter);
+      if (index >= 0) slotQueue.splice(index, 1);
+      signal?.removeEventListener("abort", waiter.cancel);
+      reject(ttsError(BUSY, 503));
+    }, waitMs);
+    signal?.addEventListener("abort", waiter.cancel, { once: true });
+    slotQueue.push(waiter);
+  });
+}
+
+// One Gradium REST TTS request, holding an upstream slot. Some voices reject
+// style settings, so a 400/422 is retried once without them; an immediate
+// 429/5xx is retried once after a short pause. Returns the open response and
+// the slot's release(): callers read the body (whole or streamed), then release.
+// `timeoutMs` starts once the slot is held, so queueing does not eat into it.
+async function requestSpeech({ text, voiceId, style, coach, outputFormat, signal, timeoutMs }) {
+  const cleanText = normalizeSpeechText(text);
+  if (!cleanText) throw ttsError("Provide text to synthesize.", 400);
+  const apiKey = process.env.GRADIUM_API_KEY;
+  if (!apiKey) throw ttsError("Voice service is not configured.", 503);
+
+  const resolved = resolveVoice({ voiceId, style, coach });
+  const format = Object.hasOwn(FORMAT_CONTENT_TYPES, outputFormat) ? outputFormat : "wav";
+  const release = await acquireSpeechSlot(signal);
+  const startedAt = Date.now();
+  const fetchSignal = timeoutMs
+    ? AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])])
+    : signal;
+  const send = (withConfig) =>
+    fetch(`${GRADIUM_API_BASE}/speech/tts`, {
+      method: "POST",
+      redirect: "error",
+      signal: fetchSignal,
+      headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: cleanText,
+        voice_id: resolved.voiceId,
+        model_name: "default",
+        output_format: format,
+        only_audio: true,
+        ...(withConfig ? { json_config: resolved.config } : {}),
+      }),
+    });
+  const drop = (res) => res.body?.cancel().catch(() => {});
+
+  try {
+    let res = await send(true);
+    if (res.status === 400 || res.status === 422) {
+      await drop(res);
+      res = await send(false);
+    }
+    if (res.status === 429 || res.status >= 500) {
+      await drop(res);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      if (signal?.aborted) throw abortError();
+      res = await send(true);
+    }
+    if (!res.ok) {
+      await drop(res);
+      throw ttsError("Voice synthesis failed.", res.status === 429 ? 429 : 502);
+    }
+    const declaredLength = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_AUDIO_BYTES) {
+      await drop(res);
+      throw ttsError("Synthesized audio exceeded size limit.", 502);
+    }
+    return { res, resolved, format, startedAt, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
 /**
  * Synthesize speech via Gradium REST TTS (`POST /api/speech/tts`, `only_audio: true`).
  * Returns `{ audio: Buffer, contentType: string, voiceId: string, styleId: string, latencyMs: number }`.
@@ -194,74 +319,26 @@ export async function synthesizeSpeech({
   style,
   coach,
   outputFormat = "wav",
+  signal,
 } = {}) {
-  const cleanText = normalizeSpeechText(text);
-  if (!cleanText) {
-    throw Object.assign(new Error("Provide text to synthesize."), { status: 400 });
-  }
-  const apiKey = process.env.GRADIUM_API_KEY;
-  if (!apiKey) {
-    throw Object.assign(new Error("Voice service is not configured."), { status: 503 });
-  }
-
-  const resolved = resolveVoice({ voiceId, style, coach });
-  const format = Object.hasOwn(FORMAT_CONTENT_TYPES, outputFormat) ? outputFormat : "wav";
-  const startedAt = Date.now();
-
-  const body = {
-    text: cleanText,
-    voice_id: resolved.voiceId,
-    model_name: "default",
-    output_format: format,
-    only_audio: true,
-    json_config: resolved.config,
-  };
-
-  let res = await fetch(`${GRADIUM_API_BASE}/speech/tts`, {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(20000),
-    headers: {
-      "x-api-key": apiKey,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
+  // `signal`: the client went away (api/tts.js ties it to the request's close).
+  const { res, resolved, format, startedAt, release } = await requestSpeech({
+    text,
+    voiceId,
+    style,
+    coach,
+    outputFormat,
+    signal,
+    timeoutMs: 20000,
   });
-
-  // Some voices reject style settings. Retry the same voice without those settings.
-  if (res.status === 400 || res.status === 422) {
-    res = await fetch(`${GRADIUM_API_BASE}/speech/tts`, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(20000),
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        text: cleanText,
-        voice_id: resolved.voiceId,
-        model_name: "default",
-        output_format: format,
-        only_audio: true,
-      }),
-    });
+  let audio;
+  try {
+    audio = Buffer.from(await res.arrayBuffer());
+  } finally {
+    release();
   }
-
-  if (!res.ok) {
-    throw Object.assign(new Error("Voice synthesis failed."), {
-      status: res.status === 429 ? 429 : 502,
-    });
-  }
-
-  const declaredLength = Number(res.headers.get("content-length"));
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_AUDIO_BYTES) {
-    throw Object.assign(new Error("Synthesized audio exceeded size limit."), { status: 502 });
-  }
-
-  const audio = Buffer.from(await res.arrayBuffer());
   if (!audio.length || audio.length > MAX_AUDIO_BYTES) {
-    throw Object.assign(new Error("Voice synthesis returned invalid audio."), { status: 502 });
+    throw ttsError("Voice synthesis returned invalid audio.", 502);
   }
 
   // Strictly derive contentType from allowlisted output format (never reflect upstream header)
@@ -274,6 +351,97 @@ export async function synthesizeSpeech({
     styleId: resolved.styleId,
     latencyMs: Date.now() - startedAt,
   };
+}
+
+/**
+ * Stream speech as raw 16-bit mono PCM while it is still being synthesized.
+ * The first bytes arrive in about 0.2 s instead of after the whole reply
+ * (~4 s for 160 characters), so the browser starts playing almost at once.
+ * Resolves once the upstream response has started; `chunks()` yields Buffers
+ * and stops at MAX_AUDIO_BYTES. `signal` aborts the upstream request.
+ */
+export async function streamSpeech({ text, voiceId, style, coach, outputFormat = "pcm_24000", signal } = {}) {
+  const format = Object.hasOwn(PCM_RATES, outputFormat) ? outputFormat : "pcm_24000";
+  const upstream = new AbortController();
+  const abort = () => upstream.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  // Queueing (up to 8 s) plus time to first byte; a whole 600-character reply can take ~20 s.
+  const firstByte = setTimeout(abort, 20000);
+  const total = setTimeout(abort, 70000);
+  let release = () => {};
+  const cleanup = () => {
+    clearTimeout(firstByte);
+    clearTimeout(total);
+    signal?.removeEventListener("abort", abort);
+    release();
+  };
+  // A client that disconnects before reading frees the slot too.
+  upstream.signal.addEventListener("abort", cleanup, { once: true });
+  let started;
+  try {
+    started = await requestSpeech({ text, voiceId, style, coach, outputFormat: format, signal: upstream.signal });
+  } catch (error) {
+    cleanup();
+    if (upstream.signal.aborted && !error.status) throw ttsError("Voice synthesis timed out.", 504);
+    throw error;
+  }
+  clearTimeout(firstByte);
+  const { res, resolved, startedAt } = started;
+  release = started.release;
+  if (upstream.signal.aborted) cleanup();
+  async function* chunks() {
+    let sent = 0;
+    try {
+      for await (const chunk of res.body) {
+        const buffer = Buffer.from(chunk);
+        sent += buffer.length;
+        if (sent > MAX_AUDIO_BYTES) break;
+        yield buffer;
+      }
+    } finally {
+      cleanup();
+      upstream.abort();
+    }
+  }
+  return {
+    chunks,
+    contentType: FORMAT_CONTENT_TYPES[format],
+    sampleRate: PCM_RATES[format],
+    voiceId: resolved.voiceId,
+    styleId: resolved.styleId,
+    latencyMs: Date.now() - startedAt,
+    abort,
+  };
+}
+
+/**
+ * Write a streamed speech result to a Node response (dev server and Express).
+ * Headers go out before the first audio byte; a failure after that ends the
+ * response early, which the browser treats as the end of the reply.
+ */
+export async function pipeSpeech(result, res) {
+  res.writeHead(200, {
+    "Content-Type": `${result.contentType}; rate=${result.sampleRate}`,
+    "Cache-Control": "no-store",
+    "X-Audio-Sample-Rate": String(result.sampleRate),
+    "X-Gradium-Voice-Id": result.voiceId,
+    "X-Gradium-Style-Id": result.styleId,
+    "X-Gradium-Latency-Ms": String(result.latencyMs),
+  });
+  res.flushHeaders?.();
+  const onClose = () => result.abort();
+  res.on("close", onClose);
+  try {
+    for await (const chunk of result.chunks()) {
+      if (res.destroyed) break;
+      if (!res.write(chunk)) await new Promise((resolve) => res.once("drain", resolve));
+    }
+  } catch {
+    // Upstream broke off mid-reply: end with what was already sent.
+  } finally {
+    res.off("close", onClose);
+    if (!res.destroyed) res.end();
+  }
 }
 
 /**
