@@ -1605,6 +1605,28 @@
     if (!$("workout-banner").hidden) syncMode();
   }, 1000);
 
+  // ---------------------------------------------------------------- keyboard
+  // iOS keeps the layout viewport when the keyboard opens and shrinks only the
+  // visual one, so fit the full-bleed app to what is visible: the composer stays
+  // above the keyboard and the chrome never scrolls away.
+  const visual = window.visualViewport;
+  const framed = matchMedia("(min-width: 501px) and (min-height: 600px)");
+  if (visual) {
+    const root = document.documentElement.style;
+    const fitKeyboard = () => {
+      const keyboard = !framed.matches && Math.abs(visual.scale - 1) < 0.01 && innerHeight - visual.height > 120;
+      if (keyboard) {
+        root.setProperty("--kb-h", Math.round(visual.height) + "px");
+        root.setProperty("--kb-y", Math.round(visual.offsetTop) + "px");
+      } else {
+        root.removeProperty("--kb-h");
+        root.removeProperty("--kb-y");
+      }
+    };
+    visual.addEventListener("resize", fitKeyboard);
+    visual.addEventListener("scroll", fitKeyboard);
+  }
+
   // ---------------------------------------------------------------- init
   applyCoach();
   syncControls();

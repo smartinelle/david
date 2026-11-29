@@ -80,8 +80,8 @@ svg { flex: none; }
 /* App frame: the whole screen on a phone, a phone-sized frame everywhere else. */
 .app {
   position: fixed;
-  left: var(--frame-x); top: var(--frame-y);
-  width: var(--frame-w); height: var(--frame-h);
+  left: var(--frame-x); top: var(--kb-y, var(--frame-y));
+  width: var(--frame-w); height: var(--kb-h, var(--frame-h));
   overflow: hidden;
   border-radius: var(--frame-r);
   background: var(--v3-bg);
@@ -277,6 +277,8 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
   pointer-events: none;
 }
 .dock > * { pointer-events: auto; }
+:root[style*="--kb-h"] .dock { padding-bottom: 8px; } /* keyboard open: no home indicator to clear */
+:root[style*="--kb-h"] .home { padding-bottom: calc(54px + 12px + 52px + 8px + 16px); }
 .coach-error:empty { display: none; }
 .coach-error { margin: 0 0 8px; color: var(--v3-accent-ink); font-size: 15px; line-height: 20px; }
 .dock .coach-error { padding: 10px 16px; border-radius: 16px; background: var(--v3-bg); box-shadow: var(--shadow-float); }
