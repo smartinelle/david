@@ -159,7 +159,14 @@ async function freshChat(page) {
   await page.waitForFunction(() => window.davidApi && document.getElementById("nav-name")?.textContent);
 }
 
+// The server allows 20 replies a minute per athlete. People type slower than
+// this suite, so turns are paced to stay under it.
+const lastSendAt = new Map();
 async function sendText(page, text, { timeout = 60_000 } = {}) {
+  const origin = new URL(page.url()).origin;
+  const wait = (lastSendAt.get(origin) || 0) + 3300 - Date.now();
+  if (wait > 0) await page.waitForTimeout(wait);
+  lastSendAt.set(origin, Date.now());
   const before = await page.locator("#thread .msg-coach").count();
   await page.locator("#message").fill(text);
   await page.locator("#message").press("Enter");
