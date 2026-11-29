@@ -17,7 +17,7 @@ Severity: **P0** breaks the demo, **P1** visible to a jury member, **P2** rough 
 - **Repro:** type three messages quickly. Each new reply calls `player.speak`, which aborts the previous `/api/tts` fetch, but the server finishes the aborted synthesis and holds the athlete's tts slot (2 per athlete) and an upstream slot until it does.
 - **Expected:** `api/tts.js` passes an AbortSignal tied to `req.on("close")` into `synthesizeSpeech`, which combines it with the timeout (`AbortSignal.any`), so the upstream call stops too.
 - **Actual:** with replies 3.3 s apart (e2e full chat run, 10:05), replies 5 and 6 showed "David needs a moment. Try again in 2 s." under a good text reply (`429 POST /api/tts`).
-- **Partly fixed on the QA branch:** `server/security.mjs` `enforceLimit` now releases the slot on the response's `close`, so our own 429 goes away. The upstream call still runs to the end and holds one of the voice service's two slots (V1), so the abort still matters.
+- **Partly fixed on the QA branch:** `server/security.mjs` `enforceLimit` now releases the slot on the response's `close`, so our own 429 goes away (verified in the e2e chat run at 10:15: no 429s left, only upstream 502s from V1; it relies on the edge proxy closing the upstream request when the browser cancels, which a local proxy must also do). The upstream call still runs to the end and holds one of the voice service's two slots (V1), so the abort still matters.
 
 ### V3 (P2, VOICE) A failed spoken reply shows up as a chat error under a good text reply
 - **Where:** `public/voice.js:231` (`onError?.(voiceIsApiError(error) ? error.message : ...)`), wired to `showError` at `public/coach.js:125`.

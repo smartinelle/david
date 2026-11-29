@@ -834,7 +834,9 @@ for (const t of targets) {
           const r = await sendText(page, "Who are you, in one sentence?");
           assert.equal(r.error, "");
           assert.ok(r.reply.length > 0);
-          assert.match(await page.locator("#nav-face").getAttribute("src"), /portrait=/);
+          // The portrait, or the page's matted copy of it (a data: URL).
+          const avatar = await page.locator("#nav-face").getAttribute("src");
+          assert.ok(/portrait=|^data:image\/|^blob:/.test(avatar), "nav avatar is the new coach: " + avatar.slice(0, 60));
           await shot(page, `custom-chat-${kind}-${t.name}-${vp}`);
         }
         // The same requestId twice (a retried request) answers the same coach id.
