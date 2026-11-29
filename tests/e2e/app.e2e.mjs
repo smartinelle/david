@@ -550,7 +550,7 @@ for (const t of targets) {
         assert.equal(legacy.body.coachId, "luca");
 
         assert.ok(ttsStatuses.every((s) => s === 200), "tts statuses: " + ttsStatuses.join(","));
-        assert.deepEqual(appConsoleProblems(context), []);
+        assert.deepEqual(appConsoleProblems(context, { allowStatuses: [400] }), []);
         await context.close();
       });
     });

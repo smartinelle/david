@@ -20,22 +20,16 @@ test("chart drawings in flight never block the runner's next message", () => {
   for (const held of [...drawings, reply]) held.release();
 });
 
-test("quick replies can overlap their cancelled audio without a 429", () => {
+test("voice requests are capped per athlete, not per Wi-Fi", () => {
   const athlete = randomUUID();
-  const held = [];
-  for (let i = 0; i < 4; i++) {
-    const slot = enforceLimit(athleteRequest(athlete), res(), "tts");
-    assert.ok(slot.ok, "tts request " + (i + 1) + " is allowed");
-    held.push(slot);
-  }
+  const held = [enforceLimit(athleteRequest(athlete), res(), "tts"), enforceLimit(athleteRequest(athlete), res(), "tts")];
+  assert.ok(held.every((slot) => slot.ok));
   const r = res();
-  const fifth = enforceLimit(athleteRequest(athlete), r, "tts");
-  assert.equal(fifth.ok, false);
-  assert.equal(fifth.status, 429);
+  const third = enforceLimit(athleteRequest(athlete), r, "tts");
+  assert.equal(third.ok, false);
+  assert.equal(third.status, 429);
   assert.ok(Number(r.headers["Retry-After"]) > 0);
-  for (const slot of held) slot.release();
-  // Another athlete on the same Wi-Fi is unaffected.
   const other = enforceLimit(athleteRequest(randomUUID()), res(), "tts");
-  assert.ok(other.ok);
-  other.release();
+  assert.ok(other.ok, "another athlete on the same IP is unaffected");
+  for (const slot of [...held, other]) slot.release();
 });
