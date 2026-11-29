@@ -10,7 +10,7 @@ import { resolveVoice } from "./gradium.mjs";
 const LEGACY_COACH_MAP = {
   steady: "luca",
   spark: "nia",
-  sarge: "david",
+  sarge: "gavid",
   lab: "mei",
 };
 

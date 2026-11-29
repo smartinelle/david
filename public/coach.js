@@ -34,6 +34,21 @@
       custom: false,
     },
     {
+      id: "gavid",
+      name: "Gavid Doggins",
+      role: "Stay hard",
+      tagline: "Stay hard. Zero excuses.",
+      cue: "Who's gonna carry the boats? You are. Shoes on.",
+      hue: 24,
+      accent: "#0A0A0A",
+      voiceStyle: "hype-sarge",
+      voiceId: "_6Aslh2DxfmnRLmP",
+      face: "assets/coaches/gavid-face.png",
+      figure: "assets/coaches/gavid-figure.png",
+      reactions: {},
+      custom: false,
+    },
+    {
       id: "nia",
       name: "Nia",
       role: "Your competitive friend",
@@ -116,6 +131,14 @@
       voiceName: "Tamsin",
       defaultSample:
         "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
+    },
+    {
+      id: "hype-sarge",
+      label: "High-energy motivator",
+      description: "Punchy · Locked-in race-day drive",
+      voiceId: "_6Aslh2DxfmnRLmP",
+      voiceName: "Russell",
+      defaultSample: "Eyes up, drive the arms! You are stronger than the last kilometer.",
     },
   ];
 

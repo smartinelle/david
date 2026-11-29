@@ -97,6 +97,7 @@ export const VOICE_STYLES = [
 
 const COACH_VOICE_MAP = {
   david: "warm-direct",
+  gavid: "hype-sarge",
   nia: "energetic-upbeat",
   luca: "calm-steady",
   mei: "crisp-analytical",
