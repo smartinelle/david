@@ -286,6 +286,22 @@
 
   function showError(message) {
     $("coach-error").textContent = message || "";
+    // The chat (and its error line) is hidden during a run: say it on the live screen too.
+    $("live-error").textContent = message || "";
+    $("live-error").hidden = !message;
+  }
+
+  // What the runner said, on the live screen: live while they talk, then the
+  // final transcript until the coach answers. Only during a workout.
+  let heardFor = null;
+  function showHeard(text) {
+    const words = String(text || "").trim();
+    if (!workout || !words) return;
+    const heard = $("live-heard");
+    heardFor = workout.id;
+    if (heard.textContent !== words) heard.textContent = words;
+    heard.hidden = false;
+    heard.classList.remove("is-answered");
   }
 
   function announce(text) {
@@ -312,6 +328,7 @@
 
   const nativeVoice = window.webkit?.messageHandlers?.liveVoice;
   const displayedTurns = new Set();
+  const shownTranscripts = new Set();
   const voiceOptions = {
     coach: () => currentCoach().id,
     sport: () => workout?.sport || "run",
@@ -321,7 +338,17 @@
     onTurn: sendTurn,
     onError: showError,
     onAmplitude: setAmplitude,
-    onUserSpeech() {},
+    onUserSpeech(text) {
+      showError("");
+      showHeard(text);
+    },
+    // Native voice: the final transcript arrives before the coach's answer.
+    onTranscript(message, id) {
+      if (!message || (id && shownTranscripts.has(id))) return;
+      if (id) shownTranscripts.add(id);
+      appendUser(message);
+      showHeard(message);
+    },
     onState(nextState) {
       voiceState = nextState || "off";
       app.dataset.voice = voiceState;
@@ -382,7 +409,8 @@
     const paused = workout?.status === "paused";
     // The capsule is narrow: one short word, never "<name> is speaking".
     const shortWord = speaking() ? "Speaking" : { connecting: "Connecting…", listen: "Listening", reply: "Thinking" }[voiceState];
-    $("live-state").textContent = shortWord || (paused ? "Paused" : "Recording");
+    // "Recording" here read as "the mic is on" while it was off: say what the mic does.
+    $("live-state").textContent = shortWord || (paused ? "Paused" : "Mic off");
     $("live-mute").setAttribute("aria-pressed", String(muted));
     $("live-mute").setAttribute("aria-label", muted ? "Unmute coach" : "Mute coach");
     $("live-mute").querySelector("use").setAttribute("href", muted ? "#i-speaker-off" : "#i-speaker");
@@ -599,7 +627,10 @@
     if (id && displayedTurns.has(id)) return;
     if (id) displayedTurns.add(id);
     if (turn.coachId && turn.coachId !== currentCoach().id) return;
-    appendUser(message);
+    if (!id || !shownTranscripts.has(id)) {
+      appendUser(message);
+      showHeard(message);
+    }
     appendCoachTurn(turn);
     if (turn.startedWorkout) openStartedWorkout();
     if (turn.reaction) playReaction(turn.reaction);
@@ -754,7 +785,10 @@
     player.unlock();
     const generation = chatGeneration;
     const coach = currentCoach();
-    if (input.text) appendUser(input.text);
+    if (input.text) {
+      appendUser(input.text);
+      showHeard(input.text);
+    }
     clearLiveResult(); // a new question replaces the last answer on the live screen
     const thinking = showThinking();
     try {
@@ -777,7 +811,10 @@
         if (turn?.startedWorkout) await records.refresh().catch(() => {});
         return turn;
       }
-      if (!input.text) appendUser(turn.transcript);
+      if (!input.text) {
+        appendUser(turn.transcript);
+        showHeard(turn.transcript);
+      }
       if (turn.turnId) displayedTurns.add(turn.turnId);
       appendCoachTurn(turn);
       if (turn.startedWorkout) openStartedWorkout();
@@ -1334,7 +1371,6 @@
   // ---------------------------------------------------------------- workout
   const records = workoutClient({ onChange: renderRecorded, onError: showError });
   const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
-  const updateWorld = createWorkoutWorlds($("scene-world"), mountSafeSvg);
   const runCards = new Map();
   const plainScene = "plain";
   let plannedRoute = [];
@@ -1483,9 +1519,6 @@
     const data = records.data;
     const recap = data?.workout?.status === "finished" && data.workout.changed >= chatStartedAt ? data.workout : null;
     const shown = w || recap;
-    const scene = shown?.scene
-      || data?.sceneCatalog?.find((item) => item.id === data.nextScene)
-      || data?.sceneCatalog?.find((item) => item.id !== plainScene);
     const chart = data?.planChart || latestPlanChart;
     const seconds = elapsedSeconds(shown);
     const cursors = thread.querySelectorAll("[data-plan-duration]");
@@ -1497,14 +1530,9 @@
       cursor.setAttribute("transform", "translate(" + x.toFixed(2) + " 0)");
       cursor.setAttribute("visibility", latest && shown ? "visible" : "hidden");
     });
-    const plain = scene?.id === plainScene || (!w && data?.nextScene === plainScene);
-    const phase = updateWorld(plain || !w ? null : scene?.id, chart, seconds, w?.status === "active", Boolean(w), clock);
-    $("workout-scene").hidden = phase === null;
-    $("live-phase").textContent = phase || "";
-    if (phase === null) return;
-    if ($("scene-title").textContent !== scene.title) $("scene-title").textContent = scene.title;
-    const status = w?.status === "paused" ? "Paused · " + phase : phase;
-    if ($("scene-phase").textContent !== status) $("scene-phase").textContent = status;
+    // The live screen shows the plan's phase only; the scene illustration took the
+    // room the transcript and the coach's answer need.
+    $("live-phase").textContent = w ? workoutPhase(chart, seconds, clock) : "";
   }
 
   function renderLiveFigure() {
@@ -1592,6 +1620,12 @@
     const reading = ride ? speed != null : speed != null && speed > 0.3;
     $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
     $("live-hero").classList.toggle("is-empty", !reading);
+    // No pace or speed worth showing: the hero takes no room at all.
+    $("live-hero").parentElement.hidden = !reading;
+    if (heardFor && heardFor !== w.id) {
+      heardFor = null;
+      $("live-heard").hidden = true;
+    }
     $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
     const delta = Number.isFinite(w.paceDeltaS) && w.paceDeltaS !== 0 && reading ? Math.round(w.paceDeltaS) : null;
     const deltaText = delta === null ? "" : (delta < 0 ? "−" : "+") + Math.abs(delta) + " s vs yesterday";

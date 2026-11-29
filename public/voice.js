@@ -485,7 +485,7 @@ function voiceRecorderType() {
 
 // The native app owns the microphone and recognizer across screen lock.
 function nativeVoiceSession(bridge, options) {
-  const { onState, onError, sport, chatStartedAt, onSavedTurn, onUserSpeech } = options;
+  const { onState, onError, sport, chatStartedAt, onSavedTurn, onUserSpeech, onTranscript } = options;
   let activeCoach = null;
   let state = "off";
   window.addEventListener("david-voice", ({ detail }) => {
@@ -498,9 +498,14 @@ function nativeVoiceSession(bridge, options) {
       onState(state);
     }
     if (detail.type === "speech") {
-      onUserSpeech?.();
+      // Newer app builds send the words so far with every word; only the first one syncs context.
+      onUserSpeech?.(typeof detail.text === "string" ? detail.text : "");
       // Keep the native session on the current chat and sport.
-      bridge.postMessage({ action: "context", sport: sport(), chatStartedAt: chatStartedAt() });
+      if (!detail.more) bridge.postMessage({ action: "context", sport: sport(), chatStartedAt: chatStartedAt() });
+    }
+    if (detail.type === "transcript" && typeof detail.message === "string") {
+      const coachNow = voiceCoachId(options);
+      if (!detail.coach || !coachNow || detail.coach === coachNow) onTranscript?.(detail.message, detail.id);
     }
     if (detail.type === "error" && detail.message) onError(detail.message);
     if (detail.type === "turn") {
@@ -766,9 +771,10 @@ function voiceSession(options = {}) {
         live.firstWordAt = voiceNow();
         live.timing = voiceNewTiming("live");
         voiceMark(live.timing, "speechAt");
-        onUserSpeech?.();
       }
       live.words.push(word);
+      // The words so far, so the runner sees they were understood while still talking.
+      onUserSpeech?.(live.words.join(" "));
       voiceMark(live.timing, "firstWordAt");
       live.timing.lastWordAt = Math.round(voiceNow());
       return;

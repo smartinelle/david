@@ -181,6 +181,15 @@
     };
   }
 
+  // The live screen's phase line ("Easy · 4:12") from the plan alone, without a scene.
+  window.workoutPhase = (chart, seconds, clock) => {
+    const phases = phasesFor(chart);
+    if (!phases.length) return "";
+    const elapsed = Math.min(seconds, chart.totalSeconds);
+    const active = phases.find(phase => elapsed < phase.end);
+    return active ? `${{easy:"Easy", steady:"Steady", hard:"Hard"}[active.effort]} · ${clock(active.end - elapsed)}` : "Plan complete";
+  };
+
   window.createWorkoutWorlds = (host, mountSafeSvg) => {
     let key, update, stage, caption;
     return (id, chart, seconds, running, recording, clock) => {

@@ -194,8 +194,11 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
         case "error": throw failure("Voice recognition stopped. Tap the mic to reconnect.")
         case "text":
             guard let text = msg["text"] as? String, !text.isEmpty, state == "listen" || listeningDuringPlayback else { return }
-            if words.isEmpty { emit(["type":"speech"]); firstWordAt = Date() }
+            let first = words.isEmpty
+            if first { firstWordAt = Date() }
             words.append(text)
+            // The words so far, so the runner sees they were understood while still talking.
+            emit(["type":"speech","text":words.joined(separator: " "),"more":!first])
         case "step":
             guard state == "listen", !words.isEmpty, !awaitingFlush, let vad = msg["vad"] as? [[String: Any]] else { return }
             let horizon = vad.count > 2 ? vad[2] : vad.last
@@ -240,6 +243,10 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
 
     private func reply(to transcript: String, id: UUID) async throws {
             setState("reply")
+            let turnID = UUID().uuidString.lowercased()
+            let turnCoach = coach
+            // Show what was understood now; the answer can take several seconds.
+            emit(["type":"transcript","id":turnID,"message":transcript,"coach":turnCoach])
             // Include samples journaled since the web view went to sleep.
             if let sensors, let batch = sensors.voiceSamples() {
                 do {
@@ -254,8 +261,6 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
                     guard id == generation else { return }
                 }
             }
-            let turnID = UUID().uuidString.lowercased()
-            let turnCoach = coach
             var body: [String:Any] = ["coach":turnCoach, "selectedSport":sport, "turnId":turnID, "text":transcript,
                                       "deferIllustration":true, "live":sensors?.voiceReadings() ?? [:]]
             body["chatStartedAt"] = chatStartedAt

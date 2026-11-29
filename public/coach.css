@@ -786,6 +786,11 @@ dialog::backdrop {
   transition: opacity .3s ease;
 }
 .live-heard.is-answered { opacity: .5; }
+.live-error {
+  align-self: flex-start; max-width: 100%; margin: 0; padding: 10px 16px; border-radius: 20px;
+  background: var(--v3-workout-fill); color: #ff8a65; font-size: 15px; line-height: 20px;
+}
+.live-hero[hidden] + .live-secondary { margin-top: 0; }
 
 /* Custom coach: the photo shimmers inside the ring while it's sculpted, then the figure arrives. */
 .sculpt-shine {
