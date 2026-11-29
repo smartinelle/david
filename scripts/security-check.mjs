@@ -633,9 +633,11 @@ try {
 // =========================================================================
 console.log("\n[4/4] Static Code Hygiene, Config & Repo Secret Scan");
 
-await test("Zero innerHTML sinks in public/coach.js", async () => {
-  const src = await readFile(path.join(repoRoot, "public/coach.js"), "utf8");
-  assert.equal(/\binnerHTML\b/.test(src), false, "public/coach.js must not use innerHTML");
+await test("Coach and demo rendering avoid HTML string insertion", async () => {
+  for (const file of ["public/coach.js", "public/demo.js"]) {
+    const source = await readFile(path.join(repoRoot, file), "utf8");
+    assert.doesNotMatch(source, /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/, file);
+  }
 });
 
 await test("Zero redirect: 'follow' and every server/*.mjs fetch sets redirect: 'error'", async () => {
@@ -661,8 +663,8 @@ await test("Zero redirect: 'follow' and every server/*.mjs fetch sets redirect: 
 
 await test("Only the reviewed runtime dependencies, proper .gitignore, and hardened vercel.json", async () => {
   const pkg = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
-  // serve.mjs needs express and pg. Anything else must be reviewed and added here.
-  assert.deepEqual(Object.keys(pkg.dependencies || {}).sort(), ["express", "pg"]);
+  // serve.mjs needs Express, Helmet and pg. Review any additions here.
+  assert.deepEqual(Object.keys(pkg.dependencies || {}).sort(), ["express", "helmet", "pg"]);
   assert.equal(Object.keys(pkg.devDependencies || {}).length, 0);
   const lock = JSON.parse(await readFile(path.join(repoRoot, "package-lock.json"), "utf8"));
   for (const [name, entry] of Object.entries(lock.packages || {})) {

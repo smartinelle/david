@@ -262,14 +262,7 @@
   style.textContent = css;
   document.head.append(style);
 
-  const SVG = (inner, w, h) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" fill="currentColor" aria-hidden="true">${inner}</svg>`;
-  const overlay = document.createElement("div");
-  overlay.className = "demo-overlay";
-  overlay.setAttribute("popover", "manual");
-  overlay.innerHTML = `<div class="demo-status"><span>9:41</span><span class="icons">${
-    SVG('<rect x="0" y="7.5" width="3" height="4.5" rx="1"/><rect x="4.5" y="5.5" width="3" height="6.5" rx="1"/><rect x="9" y="3" width="3" height="9" rx="1"/><rect x="13.5" y="0.5" width="3" height="11.5" rx="1"/>', 17, 12)}${
-    SVG('<path d="M8 2.3c2.3 0 4.4.9 6 2.4l1.1-1.1A10 10 0 0 0 8 .8 10 10 0 0 0 .9 3.6L2 4.7a8.5 8.5 0 0 1 6-2.4Zm0 3.3c1.4 0 2.6.5 3.6 1.4l1.1-1.1A6.7 6.7 0 0 0 8 4.1c-1.8 0-3.5.7-4.7 1.8l1.1 1.1c1-.9 2.2-1.4 3.6-1.4Zm0 3.3c-.6 0-1.2.2-1.6.6L8 11.1l1.6-1.6c-.4-.4-1-.6-1.6-.6Z"/>', 16, 12)}${
-    SVG('<rect x="0.5" y="0.5" width="22" height="12" rx="3.8" fill="none" stroke="currentColor" opacity=".38"/><rect x="2" y="2" width="19" height="9" rx="2.5"/><path d="M24 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2Z" opacity=".4"/>', 26, 13)}</span></div><div class="demo-home"></div>`;
+  const overlay = document.getElementById("demo-overlay-template").content.firstElementChild.cloneNode(true);
   function raiseOverlay() {
     try { if (overlay.matches(":popover-open")) overlay.hidePopover(); overlay.showPopover(); } catch { /* no popover support */ }
   }
@@ -448,13 +441,24 @@
     for (const el of svg.querySelectorAll('[data-role="mark"], [data-role="label"]')) el.classList.add("draw-goal");
     if (animate) card.classList.add("is-new");
   }
+  function chartFigure(count) {
+    const figure = document.createElement("div");
+    figure.className = "chart-figure";
+    const number = document.createElement("strong");
+    const goal = document.createElement("span");
+    const remaining = document.createElement("em");
+    number.textContent = count;
+    goal.textContent = "/ 400";
+    remaining.textContent = "20 to go";
+    figure.append(number, goal, remaining);
+    return figure;
+  }
+
   function showChart() {
     const shown = hooks.appendChartCard(pushupChart(), false);
     const card = shown || [...document.querySelectorAll(".chart-card")].at(-1);
     prepareChart(card, true);
-    const figure = document.createElement("div");
-    figure.className = "chart-figure";
-    figure.innerHTML = "<strong>0</strong><span>/ 400</span><em>20 to go</em>";
+    const figure = chartFigure(0);
     card.querySelector(".card-head").after(figure);
     card.querySelector(".card-foot span").textContent = "F13 Espresso";
     const num = figure.querySelector("strong");
@@ -710,14 +714,21 @@
   // S04 pieces ----------------------------------------------------------
   let photos = null;
   function openPhotos() {
-    photos = document.createElement("dialog");
-    photos.className = "demo-photos";
+    photos = document.getElementById("demo-photos-template").content.firstElementChild.cloneNode(true);
     // Most recent first; the bear is the newest photo but one.
     const roll = ["roll-01", "bear", "roll-02", "roll-03", "roll-04", "roll-05", "roll-06", "roll-07", "roll-08", "roll-09", "roll-10", "roll-11",
       "roll-03~", "roll-06~", "roll-01~", "roll-09~", "roll-05~", "roll-11~", "roll-02~", "roll-08~", "roll-04~", "roll-10~", "roll-07~", "roll-01",
       "roll-05", "roll-09", "roll-02~", "roll-06"];
-    photos.innerHTML = `<header><span>Cancel</span><b>Recents</b><span></span></header><div class="seg"><i>Photos</i><i>Collections</i></div><div class="grid">${
-      roll.map((r) => `<img alt="" src="${r === "bear" ? "assets/coaches/bruno-photo.jpg" : "assets/demo/" + r.replace("~", "") + ".jpg"}"${r === "bear" ? ' data-bear=""' : r.endsWith("~") ? ' class="flip"' : ""}>`).join("")}</div>`;
+    const grid = photos.querySelector(".grid");
+    for (const name of roll) {
+      const image = document.createElement("img");
+      const isBear = name === "bear";
+      image.alt = "";
+      image.src = isBear ? "assets/coaches/bruno-photo.jpg" : "assets/demo/" + name.replace("~", "") + ".jpg";
+      if (isBear) image.dataset.bear = "";
+      else if (name.endsWith("~")) image.classList.add("flip");
+      grid.append(image);
+    }
     document.body.append(photos);
     photos.showModal();
   }
@@ -766,9 +777,7 @@
     field.classList.add("has-mic");
     let mic = field.querySelector(".demo-mic");
     if (!mic) {
-      mic = document.createElement("span");
-      mic.className = "demo-mic";
-      mic.innerHTML = '<svg><use href="#i-mic"/></svg>';
+      mic = document.getElementById("demo-mic-template").content.firstElementChild.cloneNode(true);
       field.append(mic);
     }
     tap(mic, { click: false, hold: 100 });
@@ -798,7 +807,7 @@
       text.textContent = LINES.L03.text;
       const wave = document.createElement("span");
       wave.className = "bubble-wave";
-      wave.innerHTML = "<i></i><i></i><i></i><i></i>";
+      for (let index = 0; index < 4; index += 1) wave.append(document.createElement("i"));
       line.replaceChildren(text, wave);
     }
     line.classList.add("is-playing");
@@ -861,9 +870,7 @@
         hooks.appendChartCard(pushupChart(), true);
         const card = [...document.querySelectorAll(".chart-card")].at(-1);
         prepareChart(card, false);
-        const figure = document.createElement("div");
-        figure.className = "chart-figure";
-        figure.innerHTML = "<strong>380</strong><span>/ 400</span><em>20 to go</em>";
+        const figure = chartFigure(380);
         card.querySelector(".card-head").after(figure);
         card.querySelector(".card-foot span").textContent = "F13 Espresso";
         const answer = [...hooks.thread.querySelectorAll(".msg-coach")].find((el) => el.textContent === LINES.L05.text);

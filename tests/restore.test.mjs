@@ -7,6 +7,7 @@ test("a reload restores a whole demo-length chat, oldest first", { skip: !proces
   process.env.DATABASE_URL = process.env.DAVID_TEST_DATABASE_URL;
   const { stateFor, athleteId, saveTurn } = await import("../server/workouts.mjs");
   const athlete = athleteId(randomUUID());
+  await stateFor(athlete);
   // Two coaches, as when a runner tries the picker mid-chat.
   for (let i = 0; i < 24; i++) {
     const coachId = i % 3 ? "david" : "nia";

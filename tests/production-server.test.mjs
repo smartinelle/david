@@ -35,7 +35,17 @@ test("standalone beta server signs in and saves a chart-only workout", {
 
   assert.equal((await request("/healthz")).status, 200);
   assert.equal((await request("/")).headers.get("location"), "/api/access");
-  assert.equal((await request("/api/workout")).status, 401);
+  const unauthorized = await request("/api/workout");
+  assert.equal(unauthorized.status, 401);
+  assert.equal(unauthorized.headers.get("cache-control"), "private, no-store");
+  assert.match(unauthorized.headers.get("content-security-policy"), /default-src 'none'/);
+
+  const oversizedForm = await request("/api/access", {
+    method: "POST",
+    headers: { origin },
+    body: new URLSearchParams({ code: "a".repeat(4096) }),
+  });
+  assert.equal(oversizedForm.status, 413);
   const login = await request("/api/access", {
     method: "POST",
     headers: { origin },
@@ -61,7 +71,20 @@ test("standalone beta server signs in and saves a chart-only workout", {
   assert.equal((await request("/api/workout", { headers: { cookie: headers.cookie, "sec-fetch-site": "cross-site" } })).status, 403);
   const app = await request("/coach.html", { headers });
   assert.equal(app.status, 200);
+  assert.equal(app.headers.get("origin-agent-cluster"), "?1");
+  assert.equal(app.headers.get("x-frame-options"), "DENY");
+  assert.equal(app.headers.get("x-content-type-options"), "nosniff");
+  assert.match(app.headers.get("strict-transport-security"), /max-age=63072000/);
+  assert.match(app.headers.get("content-security-policy"), /script-src 'self'/);
+  assert.match(app.headers.get("content-security-policy"), /frame-ancestors 'none'/);
   assert.match(await app.text(), /workout-worlds\.js/);
+  assert.equal((await request("/app.js", { headers })).status, 404);
+  const oversizedWorkout = await request("/api/workout", {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ notes: "a".repeat(100_000) }),
+  });
+  assert.equal(oversizedWorkout.status, 413);
   assert.equal((await request("/assets/workout-scenes/live/spit.svg", { headers })).status, 200);
   assert.equal((await request("/api/coaches", { headers })).status, 200);
   assert.equal((await request("/api/workout", { headers: { ...headers, origin: "https://other.example" } })).status, 403);

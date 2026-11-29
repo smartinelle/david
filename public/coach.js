@@ -3,6 +3,16 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const api = window.davidApi;
+  const svgNamespace = "http://www.w3.org/2000/svg";
+
+  function symbolIcon(id) {
+    const svg = document.createElementNS(svgNamespace, "svg");
+    const use = document.createElementNS(svgNamespace, "use");
+    svg.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", "#" + id);
+    svg.append(use);
+    return svg;
+  }
   const store = {
     get(key) { try { return localStorage.getItem(key); } catch { return null; } },
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
@@ -523,7 +533,7 @@
     row.dataset.state = "working";
     const icon = document.createElement("span");
     icon.className = "tool-icon";
-    icon.innerHTML = '<svg aria-hidden="true"><use href="#i-pin"/></svg>';
+    icon.append(symbolIcon("i-pin"));
     const copy = document.createElement("span");
     copy.className = "tool-copy";
     const label = document.createElement("span");
@@ -548,7 +558,7 @@
       row.dataset.state = "done";
       const check = document.createElement("span");
       check.className = "check-dot";
-      check.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
+      check.append(symbolIcon("i-check"));
       status.replaceChildren(check);
       const value = document.createElement("span");
       value.textContent = typeof text === "string" && text.trim() ? text.trim().slice(0, 60) : "Done";
@@ -1882,7 +1892,7 @@
     const check = () => {
       const dot = document.createElement("span");
       dot.className = "check-dot";
-      dot.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
+      dot.append(symbolIcon("i-check"));
       return dot;
     };
     if (state === "connecting") {
@@ -1890,10 +1900,8 @@
       spin.className = "spinner";
       el.replaceChildren(spin, document.createTextNode("Connecting…"));
     } else if (state === "live") {
-      const heart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      heart.setAttribute("class", "heart");
-      heart.setAttribute("aria-hidden", "true");
-      heart.innerHTML = '<use href="#i-heart"/>';
+      const heart = symbolIcon("i-heart");
+      heart.classList.add("heart");
       heart.style.setProperty("--beat", (60 / bpm).toFixed(3) + "s");
       const value = document.createElement("span");
       value.className = "bpm";
