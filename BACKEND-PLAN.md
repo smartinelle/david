@@ -2,15 +2,18 @@
 
 Reviewed against [Fynn’s branch at e50e922](https://github.com/smartinelle/david/tree/e50e922). Use the [V3 screen specification](https://github.com/smartinelle/david/blob/e50e922/design/v3/README.md) for UI decisions. The running web implementation and the earlier architecture overview still contain older interaction patterns. Build from Fynn’s branch and preserve its chat, inline cards, workout mode, navigation, finish sheet and profile.
 
-## Starting point
+## Current state (V3 sync)
 
-| Component | Implemented on the branch | Work needed |
+The original starting point (process-local telemetry, a fixed Berlin baseline, synthesized series) is gone. [ARCHITECTURE.md](ARCHITECTURE.md) has the current API and storage.
+
+| Component | Implemented | Still open |
 | --- | --- | --- |
-| Conversation | Gemini produces text, transcripts, reactions, plan duration and chart requests. Four named coaches have voice presets. | Athlete-owned history, structured plans, reliable memory across app launches. |
-| Voice | The client sends recorded turns and requests Gradium TTS through `/api/tts`. It can silently fall back to device speech. | Verify actual Gradium audio, wire streaming recognition and interruption, test iPhone audio routing. |
-| Activity | `/api/telemetry` uses a process-local map. The client submits slider/timer values, and short or absent series can be synthesized. | Native capture, durable storage, source identity, stale and missing data handling. |
-| Charts | Gemini selects a metric. The server prepares series and invokes Espresso, sanitizes the SVG and provides a local fallback. | Query this athlete’s stored samples, verify plotted values, distinguish real provider output in diagnostics. |
-| Strava and maps | The baseline adapter returns a fixed Berlin dataset. The iOS host is a same-origin WKWebView. | Resolve Strava eligibility separately. Add first-party GPS, map, route calculation and destination selection. |
+| Conversation | Gemini turns with per-coach history inside the current chat, plans with timed groups, start offers, scene commands and readouts in one answer shape. Turns are stored per athlete in Postgres. | Typed tools for past workouts; proactive cues. |
+| Voice | Gradium TTS per coach (custom coaches keep their stored voice), client-side streaming recognition with short-lived tokens. | Device tests for headphones, wind and interruption. |
+| Activity | Athlete-owned workouts and idempotent GPS/HR samples in Postgres; invalid samples are dropped individually. iOS host records Core Location and Core Bluetooth heart rate. | Watch source, automatic start. |
+| Charts | Deterministic SVG from this athlete's stored samples, plans and Berlin-day weekly distance, each with its plot area; optional generated illustration from measured points only. | Split comparisons after finish. |
+| Custom coaches | Background figure generation with job polling, optional photo as the subject reference, stored in Postgres. | Motion sets for custom coaches. |
+| Strava and maps | No Strava import (see step 6). MapKit directions in the iOS host. | Strava eligibility; hill finishers. |
 
 ## Delivery order
 
