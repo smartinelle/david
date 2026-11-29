@@ -4,7 +4,32 @@ DAVID is a voice-first running coach prototype for the Big Berlin Hack. It cover
 
 ## Run locally
 
-Use Node.js 22 or later, a dedicated Postgres database, and an ignored `.env` with `DATABASE_URL` and `GEMINI_API_KEY`. Run `npm ci` then `npm run dev`. David creates its tables on first access. Set `GRADIUM_API_KEY` for streaming transcription and coach voices, and `F13_API_KEY` for generated visuals. To run the storage regression test against a separate test database, set `DAVID_TEST_DATABASE_URL` and run `node --test tests/workouts.test.mjs`.
+Use Node.js 22 or later and a dedicated Postgres database. Run `npm ci`, then `npm run dev` and open `http://localhost:4173`. David creates its tables on first access.
+
+`npm run dev` reads an ignored `.env` in the repository root (or the shell environment):
+
+| Variable | Needed for |
+| --- | --- |
+| `DATABASE_URL` | Required. Turns, workouts and the coach list all use Postgres. The dev server exits at startup with instructions when it is missing. |
+| `GEMINI_API_KEY` | Coach replies. Without it every turn answers 503. |
+| `GRADIUM_API_KEY` | Streaming transcription and coach voices. Without it the browser records whole utterances and speaks no audio. |
+| `F13_API_KEY` | Generated visuals. Optional. |
+| `PORT` | Dev server port, default 4173. |
+
+The dev server has no beta sign-in. It treats every local request as one athlete and returns the same JSON error shapes as production.
+
+To run a throwaway Postgres inside the repository (Homebrew `postgresql` or any Postgres 14+ on the `PATH`; `.local/` is ignored):
+
+```sh
+export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8   # initdb needs a UTF-8 locale
+initdb -D .local/pg -U david --auth=trust
+pg_ctl -D .local/pg -o "-p 5433 -k /tmp" -l .local/pg.log start
+createdb -h localhost -p 5433 -U david david_dev
+createdb -h localhost -p 5433 -U david david_test
+echo 'DATABASE_URL=postgres://david@localhost:5433/david_dev' >> .env
+```
+
+Stop it with `pg_ctl -D .local/pg stop`. To run the tests against the separate test database, run `DAVID_TEST_DATABASE_URL=postgres://david@localhost:5433/david_test node --test tests/*.mjs`.
 
 ## Test the workout flow
 
@@ -23,6 +48,10 @@ Each invited tester receives a separate random access code. The host stores SHA-
 ## Deploy to Fly
 
 `npm start` serves the browser app and the beta API routes from the same origin. The Docker image runs this server behind Fly’s HTTPS proxy. The container needs `DATABASE_URL` and `BETA_CODE_HASHES`. Import the existing provider secrets for Gemini, Gradium, and F13 as well.
+
+`fly.toml` keeps one machine running (`min_machines_running = 1`), so the first request after a quiet period does not wait for a cold start. Fly still stops and starts extra machines on demand.
+
+Rate limits live in `server/security.mjs`. They are keyed per signed-in athlete, or per IP before sign-in, so many testers on one Wi-Fi do not share a limit. Each athlete may have 2 coach replies and 2 voice requests in flight, and the server caps the total at 12 of each. Only failed sign-in attempts count toward the sign-in limit (10 per IP per 15 minutes), and a valid code always signs in. The limits are per machine and reset on deploy.
 
 For an initial setup, import the production secrets from a private local file. The app name is set in `fly.toml`. Deploy one machine:
 

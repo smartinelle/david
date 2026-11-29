@@ -1,41 +1,43 @@
-import { allowed, authenticated, sameOrigin } from "../server/beta-auth.mjs";
-import { applySecurityHeaders, enforceLimit } from "../server/security.mjs";
+import { allowed, authenticated, sameOrigin, ORIGIN_MISMATCH } from "../server/beta-auth.mjs";
+import { applySecurityHeaders, checkFailedAttempts } from "../server/security.mjs";
 
 export default function access(req, res) {
   applySecurityHeaders(res, { isHttps: true, isApi: false });
   res.setHeader("Cache-Control", "private, no-store");
-  if (!sameOrigin(req)) return res.status(403).end();
+  if (!sameOrigin(req)) return res.status(403).json(ORIGIN_MISMATCH);
   if (authenticated(req)) return res.redirect(303, "/coach.html");
   let error = "";
   let status = 200;
   if (req.method === "POST") {
     const declaredLen = Number(req.headers["content-length"]);
     if (Number.isFinite(declaredLen) && declaredLen > 4096) {
-      return res.status(413).end("Payload too large.");
+      return res.status(413).json({ error: "That code is too long." });
     }
-    const limit = enforceLimit(req, res, "access");
-    if (!limit.ok) {
-      return res.status(429).end("Too many login attempts. Try again later.");
+    const code =
+      typeof req.body?.code === "string" && req.body.code.length <= 128
+        ? req.body.code.trim().toLowerCase()
+        : "";
+    // Codes are 128-bit random, so a valid one always signs in. Only failed
+    // attempts count toward the limit: on one venue Wi-Fi, other people's
+    // typos must not lock out a runner with a correct code.
+    if (allowed(code)) {
+      res.setHeader(
+        "Set-Cookie",
+        "__Host-david=" + code + "; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000",
+      );
+      return res.redirect(303, "/coach.html");
     }
-    try {
-      const code =
-        typeof req.body?.code === "string" && req.body.code.length <= 128
-          ? req.body.code.trim()
-          : "";
-      if (allowed(code)) {
-        res.setHeader(
-          "Set-Cookie",
-          "__Host-david=" + code + "; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000",
-        );
-        return res.redirect(303, "/coach.html");
-      }
+    const attempts = checkFailedAttempts(req, res, "access");
+    if (attempts.ok) {
+      attempts.recordFailure();
       error = "Check your invitation code and try again.";
       status = 401;
-    } finally {
-      limit.release();
+    } else {
+      error = "Too many tries. Wait " + Math.ceil(attempts.retryAfterSec / 60) + " min and try again.";
+      status = 429;
     }
   } else if (req.method !== "GET") {
-    return res.status(405).end();
+    return res.status(405).json({ error: "Use GET or POST." });
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.status(status).end(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>David</title>

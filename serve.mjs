@@ -34,6 +34,7 @@ app.all("/api/access",
   access,
 );
 app.all("/api/coaches", coaches);
+// A custom coach may carry a reference photo (base64, up to 6 MB of text).
 app.all(["/api/coaches/custom", "/api/custom-coach"], express.json({ limit: 8_000_000, inflate: false }), customCoach);
 app.all("/api/telemetry", telemetry);
 app.all("/api/tts", express.json({ limit: 50_000, inflate: false }), tts);

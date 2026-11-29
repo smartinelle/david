@@ -9,6 +9,7 @@ import {
   applySecurityHeaders,
   enforceLimit,
   isSameOriginRequest,
+  setLimitIdentity,
   timingSafeEqualStrings,
 } from "./server/security.mjs";
 const root = new URL("./", import.meta.url);
@@ -17,6 +18,24 @@ try {
 } catch (error) {
   if (error.code !== "ENOENT") throw error;
 }
+
+// Every turn, workout and coach list reads Postgres. Without it each request
+// would fail later with a vague 503, so stop here with the fix instead.
+if (!process.env.DATABASE_URL) {
+  console.error(
+    "DATABASE_URL is not set. David's dev server needs a Postgres database.\n" +
+      "Add DATABASE_URL to .env or pass it inline, for example:\n" +
+      "  DATABASE_URL=postgres://david@localhost:5433/david_dev npm run dev\n" +
+      "See \"Run locally\" in README.md for a one-time local Postgres setup.",
+  );
+  process.exit(1);
+}
+
+// Same bodies as the beta server (server/beta-auth.mjs), so the browser client
+// behaves the same in dev and production.
+const AUTH_REQUIRED = { error: "Open the paired David development app.", code: "auth_required" };
+const ORIGIN_MISMATCH = { error: "Open David from its own address to continue.", code: "origin_mismatch" };
+const GENERIC_ERROR = "David couldn't answer just now. Try again.";
 
 const {stateFor,changeWorkout,athleteId,personaPortrait} = await import("./server/workouts.mjs");
 const { CoachError, coachTurn } = await import("./server/coach.mjs");
@@ -138,9 +157,7 @@ async function handle(request, response) {
           "david=" + token + "; Path=/; HttpOnly; Secure; SameSite=Strict",
         );
       } else if (!hasValidPhoneCookie(request)) {
-        return json(response, 401, {
-          error: "Open the paired David development app.",
-        });
+        return json(response, 401, AUTH_REQUIRED);
       }
     } else if (
       !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(request.headers.host || "")
@@ -149,18 +166,28 @@ async function handle(request, response) {
     }
 
     // --- API ROUTES ---
+    // Dev has no beta sign-in: one fixed athlete per server, keyed like production.
 
     const owner = athleteId(phone ? token : "localhost");
+    setLimitIdentity(request, owner);
+    if (isApi && !checkSameOrigin(request)) {
+      return json(response, 403, ORIGIN_MISMATCH);
+    }
+    // The browser client sends signed-out runners here; dev has no sign-in page.
+    if (rawPathname === "/api/access") {
+      response.writeHead(303, { Location: "/", "Cache-Control": "no-store" });
+      return response.end();
+    }
+    if (rawPathname === "/api/telemetry") {
+      return json(response, 410, { error: "Reopen David to use recorded workout sensors." });
+    }
     if (rawPathname === "/api/coaches") {
       if (request.method !== "GET") {
         return json(response, 405, { error: "Use GET." });
       }
-      if (!checkSameOrigin(request)) {
-        return json(response, 403, { error: "Origin mismatch." });
-      }
       if (reqUrl.searchParams.has("portrait")) {
         const image = await personaPortrait(owner, reqUrl.searchParams.get("portrait"));
-        if (!image) return json(response, 404, { error: "Portrait unavailable." });
+        if (!image) return json(response, 404, { error: "That coach's portrait isn't available." });
         response.writeHead(200, {"Content-Type":image.mime, "Cache-Control":"private, no-store"});
         return response.end(image.portrait);
       }
@@ -178,12 +205,9 @@ async function handle(request, response) {
       if (request.method !== "POST") {
         return json(response, 405, { error: "Use POST." });
       }
-      if (!checkSameOrigin(request)) {
-        return json(response, 403, { error: "Origin mismatch." });
-      }
       const limit = enforceLimit(request, response, "customCoach");
       if (!limit.ok) {
-        return json(response, limit.status, { error: limit.error });
+        return json(response, limit.status, { error: limit.error, code: limit.code });
       }
       try {
         const input = await readJsonBody(request, 8_000_000);
@@ -194,23 +218,40 @@ async function handle(request, response) {
     }
 
 
-    if (rawPathname==="/api/workout") {
-      if(!checkSameOrigin(request)) return json(response,403,{error:"Origin mismatch."});
-      if(request.method==="GET")return json(response,200,await stateFor(owner));
-      if(request.method!=="POST")return json(response,405,{error:"Use GET or POST."});
-      return json(response,200,await changeWorkout(owner,await readJsonBody(request,100000)));
+    if (rawPathname === "/api/workout") {
+      if (request.method === "GET") return json(response, 200, await stateFor(owner));
+      if (request.method !== "POST") return json(response, 405, { error: "Use GET or POST." });
+      const result = await changeWorkout(owner, await readJsonBody(request, 100000));
+      return json(response, 200,
+        result && typeof result === "object" && !Array.isArray(result)
+          ? { saved: true, ...result }
+          : { saved: true });
     }
-    if(rawPathname==="/api/voice-token" && request.method==="POST" && checkSameOrigin(request)) return json(response,200,await createGradiumToken());
+    if (rawPathname === "/api/voice-token") {
+      if (request.method !== "POST") {
+        return json(response, 405, { error: "Use POST." });
+      }
+      const limit = enforceLimit(request, response, "voiceToken");
+      if (!limit.ok) {
+        return json(response, limit.status, { error: limit.error, code: limit.code });
+      }
+      try {
+        const { token: grant } = await createGradiumToken();
+        return json(response, 200, { token: grant });
+      } catch (error) {
+        console.error("Voice token failed:", error.message);
+        return json(response, 502, { error: "Live voice isn't available right now. Type your message instead." });
+      } finally {
+        limit.release();
+      }
+    }
     if (rawPathname === "/api/tts") {
       if (request.method !== "POST") {
         return json(response, 405, { error: "Use POST." });
       }
-      if (!checkSameOrigin(request)) {
-        return json(response, 403, { error: "Origin mismatch." });
-      }
       const limit = enforceLimit(request, response, "tts");
       if (!limit.ok) {
-        return json(response, limit.status, { error: limit.error });
+        return json(response, limit.status, { error: limit.error, code: limit.code });
       }
       try {
         const input = await readJsonBody(request, 50_000);
@@ -239,12 +280,9 @@ async function handle(request, response) {
       if (request.method !== "POST") {
         return json(response, 405, { error: "Use POST." });
       }
-      if (!checkSameOrigin(request)) {
-        return json(response, 403, { error: "Origin mismatch." });
-      }
       const limit = enforceLimit(request, response, "turn");
       if (!limit.ok) {
-        return json(response, limit.status, { error: limit.error });
+        return json(response, limit.status, { error: limit.error, code: limit.code });
       }
       try {
         const input = await readJsonBody(request, 4_100_000);
@@ -253,6 +291,8 @@ async function handle(request, response) {
         limit.release();
       }
     }
+
+    if (isApi) return json(response, 404, { error: "Not found." });
 
     // --- STATIC FILES (strict path traversal containment) ---
 
@@ -322,16 +362,19 @@ async function handle(request, response) {
     });
     response.end(request.method === "HEAD" ? undefined : body);
   } catch (error) {
-    const status = error.status || (error.code === "ENOENT" ? 404 : 502);
+    const status = Number.isInteger(error?.status) ? error.status : error?.code === "ENOENT" ? 404 : 502;
     const isClientSafe =
-      error instanceof CoachError ||
-      (typeof error?.status === "number" && error.status >= 400 && error.status < 500);
+      error instanceof CoachError || (status >= 400 && status < 500);
+    // Production hides 5xx details from the runner; dev prints them so the
+    // cause (database down, missing key, provider error) is visible.
+    if (status >= 500) console.error("Request failed:", request.method, request.url, error);
+    if (response.headersSent) return response.end();
     json(response, status, {
-      error: isClientSafe
+      error: isClientSafe && error.message
         ? error.message
         : status === 404
           ? "Not found."
-          : "Coach connection failed. Try again.",
+          : GENERIC_ERROR,
     });
   }
 }
