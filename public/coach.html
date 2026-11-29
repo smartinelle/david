@@ -30,6 +30,8 @@
       <symbol id="i-watch" viewBox="0 0 20 20"><rect x="5.5" y="5" width="9" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M7.5 5V2.5h5V5M7.5 15v2.5h5V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
       <symbol id="i-strava" viewBox="0 0 20 20"><path d="M8.3 2 3.5 11.5h2.9L8.3 7.8l1.9 3.7h2.9Zm3.6 9.5-1.4 2.8-1.4-2.8H7l3.5 6.5 3.4-6.5Z" fill="currentColor"/></symbol>
       <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 20 20"><path d="M10 18s5.5-5.2 5.5-9.5a5.5 5.5 0 0 0-11 0C4.5 12.8 10 18 10 18Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="10" cy="8.5" r="2" fill="currentColor"/></symbol>
       <symbol id="i-scene" viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="7" cy="8.5" r="1.5" fill="currentColor"/><path d="m4 15 5-4.5 3 2.5 2-1.5 3.5 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
     </svg>
 
@@ -82,6 +84,9 @@
               <svg aria-hidden="true"><use href="#i-arrow-up"/></svg>
             </button>
           </form>
+          <div class="figure-ground on-white voice-coach" id="voice-coach" aria-hidden="true">
+            <img class="cutout" id="voice-figure" alt="" />
+          </div>
           <div class="voice-bar" id="voice-bar" hidden>
             <span class="voice-state" id="voice-state" role="status">Listening</span>
             <button type="button" class="round-btn light" id="voice-mute" aria-pressed="false" aria-label="Mute microphone" hidden>
@@ -112,7 +117,7 @@
         <div class="live-metrics">
           <div class="live-hero">
             <strong class="metric-hero tabular" id="live-hero">—</strong>
-            <span class="metric-label" id="live-hero-label">Pace /km</span>
+            <span class="metric-row"><span class="metric-label" id="live-hero-label">Pace /km</span><span class="metric-delta tabular" id="live-delta" hidden></span></span>
           </div>
           <div class="live-secondary">
             <div class="live-cell" id="live-hr-cell" hidden>
@@ -127,13 +132,19 @@
           <p class="live-note" id="live-note" role="status"></p>
         </div>
 
+        <!-- Answers during a run stay here (chart, tool call), never a switch to the chat. -->
+        <div class="live-rich" id="live-rich" aria-live="polite" hidden></div>
+
         <section id="workout-scene" class="scene-card" aria-labelledby="scene-title" hidden>
           <div class="world-head"><h2 id="scene-title"></h2><span id="scene-phase"></span></div>
           <div id="scene-world"></div>
         </section>
 
         <div class="live-stage">
-          <div class="caption-card" id="live-caption" hidden></div>
+          <div class="live-talk">
+            <p class="live-heard" id="live-heard" hidden></p>
+            <div class="caption-card" id="live-caption" hidden></div>
+          </div>
           <div class="figure-ground on-black">
             <img class="cutout" loading="lazy" id="live-figure" src="assets/coaches/david-callout-cutout.png" alt="" />
           </div>
@@ -265,6 +276,7 @@
       <section class="create-step step-sculpting" data-for="sculpting" aria-live="polite">
         <div class="sculpt-ring" aria-hidden="true">
           <img id="sculpt-photo" alt="" hidden />
+          <span class="sculpt-shine"></span>
         </div>
         <h2 id="sculpt-title">Sculpting your coach…</h2>
         <p>This takes about a minute.</p>
@@ -332,8 +344,8 @@
         <div class="group">
           <button type="button" class="row" id="profile-monitor">
             <span class="row-lead tile tile-ink"><svg aria-hidden="true"><use href="#i-watch"/></svg></span>
-            <span class="row-copy"><strong>Heart-rate monitor</strong></span>
-            <span class="row-trail tabular" id="profile-watch-status">Connect</span>
+            <span class="row-copy"><strong id="profile-monitor-name">Heart-rate monitor</strong></span>
+            <span class="row-trail tabular source-status" id="profile-watch-status">Connect</span>
           </button>
           <a class="row" id="strava-login" href="https://www.strava.com/login" target="_blank" rel="noopener noreferrer">
             <span class="row-lead tile tile-strava"><svg aria-hidden="true"><use href="#i-strava"/></svg></span>
@@ -381,8 +393,8 @@
       <div class="group">
         <button type="button" class="row" id="onboarding-monitor">
           <span class="row-lead tile tile-ink"><svg aria-hidden="true"><use href="#i-watch"/></svg></span>
-          <span class="row-copy"><strong>Heart-rate monitor</strong></span>
-          <span class="row-trail tabular" id="onboarding-monitor-status">Connect</span>
+          <span class="row-copy"><strong id="onboarding-monitor-name">Heart-rate monitor</strong></span>
+          <span class="row-trail tabular source-status" id="onboarding-monitor-status">Connect</span>
         </button>
         <button type="button" class="row" id="onboarding-strava">
           <span class="row-lead tile tile-strava"><svg aria-hidden="true"><use href="#i-strava"/></svg></span>
@@ -399,6 +411,7 @@
     <script src="track-map.js?v=20261129d"></script>
     <script src="session-timeline.js?v=20261129d"></script>
     <script src="workout-worlds.js?v=20261129d"></script>
+    <script src="demo.js?v=20261129d"></script>
     <script src="coach.js?v=20261129d"></script>
   </body>
 </html>

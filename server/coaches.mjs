@@ -229,6 +229,7 @@ export function customCoachRequest(input) {
 // The create flow only asks "How should they talk?", so the voice follows that
 // description. First match wins; an explicit voiceStyle still overrides it.
 const VIBE_VOICES = [
+  [/\b(gruff|bear|grizzl|growl|gravel|zero excuses|dry)\b/i, "gruff-bear"],
   [/\b(gruff|tough|hard|drill|sergeant|zero excuses|no excuses|bear|grit|intense|loud|beast|savage|relentless|military)\b/i, "hype-sarge"],
   [/\b(calm|zen|steady|chill|relaxed|trail|breathe|patient|easy)/i, "calm-steady"],
   [/\b(data|numbers|analytic|nerd|precise|splits|science)/i, "crisp-analytical"],

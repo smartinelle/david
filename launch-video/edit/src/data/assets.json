@@ -1,0 +1,1523 @@
+{
+  "vo": {
+    "L01": {
+      "src": "vo/L01.wav",
+      "dur": 2.09,
+      "temp": false,
+      "words": [
+        {
+          "w": "Hey",
+          "s": 0,
+          "e": 0.38
+        },
+        {
+          "w": "Fynn!",
+          "s": 0.38,
+          "e": 1.14
+        },
+        {
+          "w": "Ready",
+          "s": 1.14,
+          "e": 1.42
+        },
+        {
+          "w": "when",
+          "s": 1.42,
+          "e": 1.64
+        },
+        {
+          "w": "you",
+          "s": 1.64,
+          "e": 1.8
+        },
+        {
+          "w": "are.",
+          "s": 1.8,
+          "e": 2.24
+        }
+      ],
+      "text": "Hey Fynn! Ready when you are."
+    },
+    "L02": {
+      "src": "vo/L02.wav",
+      "dur": 1.39,
+      "temp": false,
+      "words": [
+        {
+          "w": "Who's",
+          "s": 0,
+          "e": 0.23
+        },
+        {
+          "w": "gonna",
+          "s": 0.23,
+          "e": 0.55
+        },
+        {
+          "w": "carry",
+          "s": 0.55,
+          "e": 0.83
+        },
+        {
+          "w": "the",
+          "s": 0.83,
+          "e": 0.92
+        },
+        {
+          "w": "boats?!",
+          "s": 0.92,
+          "e": 1.32
+        }
+      ],
+      "text": "Who's gonna carry the boats?!"
+    },
+    "L03": {
+      "src": "vo/L03.wav",
+      "dur": 3.415,
+      "temp": false,
+      "words": [
+        {
+          "w": "I'm",
+          "s": 0.02,
+          "e": 0.36
+        },
+        {
+          "w": "Bruno.",
+          "s": 0.36,
+          "e": 1.36
+        },
+        {
+          "w": "Less",
+          "s": 1.36,
+          "e": 1.54
+        },
+        {
+          "w": "talking.",
+          "s": 1.54,
+          "e": 2.55
+        },
+        {
+          "w": "More",
+          "s": 2.55,
+          "e": 2.72
+        },
+        {
+          "w": "running.",
+          "s": 2.72,
+          "e": 3.42
+        }
+      ],
+      "text": "I'm Bruno. Less talking. More running."
+    },
+    "L04": {
+      "src": "vo/L04.wav",
+      "dur": 5.1,
+      "temp": false,
+      "words": [
+        {
+          "w": "Eight",
+          "s": 0,
+          "e": 0.22
+        },
+        {
+          "w": "seconds",
+          "s": 0.22,
+          "e": 0.68
+        },
+        {
+          "w": "faster",
+          "s": 0.68,
+          "e": 1.09
+        },
+        {
+          "w": "than",
+          "s": 1.09,
+          "e": 1.36
+        },
+        {
+          "w": "yesterday.",
+          "s": 1.36,
+          "e": 2.21
+        },
+        {
+          "w": "Heart",
+          "s": 2.21,
+          "e": 2.69
+        },
+        {
+          "w": "rate's",
+          "s": 2.69,
+          "e": 3.21
+        },
+        {
+          "w": "fine.",
+          "s": 3.21,
+          "e": 3.94
+        },
+        {
+          "w": "Don't",
+          "s": 3.94,
+          "e": 4.23
+        },
+        {
+          "w": "drop",
+          "s": 4.23,
+          "e": 4.6
+        },
+        {
+          "w": "it",
+          "s": 4.6,
+          "e": 4.78
+        },
+        {
+          "w": "now.",
+          "s": 4.78,
+          "e": 5.14
+        }
+      ],
+      "text": "Eight seconds faster than yesterday. Heart rate's fine. Don't drop it now."
+    },
+    "L04b": {
+      "src": "vo/L04b.wav",
+      "dur": 1.105,
+      "temp": false,
+      "words": [
+        {
+          "w": "Don't",
+          "s": 0,
+          "e": 0.31
+        },
+        {
+          "w": "drop",
+          "s": 0.31,
+          "e": 0.56
+        },
+        {
+          "w": "it",
+          "s": 0.56,
+          "e": 0.7
+        },
+        {
+          "w": "now!",
+          "s": 0.7,
+          "e": 1.1
+        }
+      ],
+      "text": "Don't drop it now!"
+    },
+    "L05": {
+      "src": "vo/L05.wav",
+      "dur": 4.83,
+      "temp": false,
+      "words": [
+        {
+          "w": "Three",
+          "s": 0.06,
+          "e": 0.57
+        },
+        {
+          "w": "hundred",
+          "s": 0.57,
+          "e": 1.08
+        },
+        {
+          "w": "eighty.",
+          "s": 1.08,
+          "e": 1.59
+        },
+        {
+          "w": "Twenty",
+          "s": 1.59,
+          "e": 1.96
+        },
+        {
+          "w": "short",
+          "s": 1.96,
+          "e": 2.49
+        },
+        {
+          "w": "of",
+          "s": 2.49,
+          "e": 2.7
+        },
+        {
+          "w": "four",
+          "s": 2.7,
+          "e": 3.43
+        },
+        {
+          "w": "hundred.",
+          "s": 3.43,
+          "e": 4.16
+        },
+        {
+          "w": "Get",
+          "s": 4.16,
+          "e": 4.2
+        },
+        {
+          "w": "down.",
+          "s": 4.2,
+          "e": 5.12
+        }
+      ],
+      "text": "Three hundred eighty. Twenty short of four hundred. Get down."
+    },
+    "L06": {
+      "src": "vo/L06.wav",
+      "dur": 4.495,
+      "temp": false,
+      "words": [
+        {
+          "w": "Three",
+          "s": 0.06,
+          "e": 0.417
+        },
+        {
+          "w": "hundred",
+          "s": 0.417,
+          "e": 0.773
+        },
+        {
+          "w": "fifty",
+          "s": 0.773,
+          "e": 1.13
+        },
+        {
+          "w": "metres",
+          "s": 1.13,
+          "e": 1.78
+        },
+        {
+          "w": "to",
+          "s": 1.78,
+          "e": 2
+        },
+        {
+          "w": "your",
+          "s": 2,
+          "e": 2.67
+        },
+        {
+          "w": "door.",
+          "s": 2.67,
+          "e": 3
+        },
+        {
+          "w": "Two",
+          "s": 3,
+          "e": 3.2
+        },
+        {
+          "w": "minutes",
+          "s": 3.2,
+          "e": 3.72
+        },
+        {
+          "w": "at",
+          "s": 3.72,
+          "e": 3.87
+        },
+        {
+          "w": "this",
+          "s": 3.87,
+          "e": 4.17
+        },
+        {
+          "w": "pace.",
+          "s": 4.17,
+          "e": 4.64
+        }
+      ],
+      "text": "Three hundred fifty metres to your door. Two minutes at this pace."
+    },
+    "L07": {
+      "src": "vo/L07.wav",
+      "dur": 4.325,
+      "temp": false,
+      "words": [
+        {
+          "w": "Last",
+          "s": 0.02,
+          "e": 0.28
+        },
+        {
+          "w": "hundred",
+          "s": 0.6,
+          "e": 0.92
+        },
+        {
+          "w": "meters.",
+          "s": 0.92,
+          "e": 1.67
+        },
+        {
+          "w": "Sprint",
+          "s": 1.67,
+          "e": 2.83
+        },
+        {
+          "w": "it.",
+          "s": 2.83,
+          "e": 3.05
+        },
+        {
+          "w": "All",
+          "s": 3.05,
+          "e": 3.2
+        },
+        {
+          "w": "the",
+          "s": 3.2,
+          "e": 3.4
+        },
+        {
+          "w": "way",
+          "s": 3.4,
+          "e": 3.6
+        },
+        {
+          "w": "to",
+          "s": 3.6,
+          "e": 3.73
+        },
+        {
+          "w": "your",
+          "s": 3.73,
+          "e": 3.99
+        },
+        {
+          "w": "door!",
+          "s": 3.99,
+          "e": 4.34
+        }
+      ],
+      "text": "Last hundred meters. Sprint it. All the way to your door!"
+    },
+    "L08": {
+      "src": "vo/L08.wav",
+      "dur": 0.96,
+      "temp": false,
+      "words": [
+        {
+          "w": "That's",
+          "s": 0.01,
+          "e": 0.25
+        },
+        {
+          "w": "how",
+          "s": 0.25,
+          "e": 0.38
+        },
+        {
+          "w": "it's",
+          "s": 0.38,
+          "e": 0.54
+        },
+        {
+          "w": "done.",
+          "s": 0.54,
+          "e": 0.88
+        }
+      ],
+      "text": "That's how it's done."
+    },
+    "L09": {
+      "src": "vo/L09.wav",
+      "dur": 4.845,
+      "temp": false,
+      "words": [
+        {
+          "w": "Solid",
+          "s": 0.01,
+          "e": 0.55
+        },
+        {
+          "w": "work,",
+          "s": 0.55,
+          "e": 1.39
+        },
+        {
+          "w": "Fynn.",
+          "s": 1.39,
+          "e": 2.37
+        },
+        {
+          "w": "Same",
+          "s": 2.37,
+          "e": 2.72
+        },
+        {
+          "w": "time",
+          "s": 2.72,
+          "e": 3.07
+        },
+        {
+          "w": "tomorrow.",
+          "s": 3.07,
+          "e": 3.85
+        },
+        {
+          "w": "Seven",
+          "s": 3.85,
+          "e": 4.32
+        },
+        {
+          "w": "sharp.",
+          "s": 4.32,
+          "e": 5
+        }
+      ],
+      "text": "Solid work, Fynn. Same time tomorrow. Seven sharp."
+    },
+    "F0": {
+      "src": "vo/F0.wav",
+      "dur": 0.32,
+      "temp": false,
+      "words": [
+        {
+          "w": "Cute.",
+          "s": 0.03,
+          "e": 0.84
+        }
+      ],
+      "text": "Cute.",
+      "sourceClip": "IMG_9789",
+      "sourceIn": 0,
+      "sourceOut": 0.32
+    },
+    "F1": {
+      "src": "vo/F1.wav",
+      "dur": 2.06,
+      "temp": false,
+      "words": [
+        {
+          "w": "Bruno,",
+          "s": 0.05,
+          "e": 1
+        },
+        {
+          "w": "am",
+          "s": 1,
+          "e": 1.08
+        },
+        {
+          "w": "I",
+          "s": 1.08,
+          "e": 1.12
+        },
+        {
+          "w": "faster",
+          "s": 1.12,
+          "e": 1.35
+        },
+        {
+          "w": "than",
+          "s": 1.35,
+          "e": 1.51
+        },
+        {
+          "w": "yesterday?",
+          "s": 1.51,
+          "e": 2
+        }
+      ],
+      "text": "Bruno, am I faster than yesterday?",
+      "sourceClip": "IMG_9791",
+      "sourceIn": 1.62,
+      "sourceOut": 3.68
+    },
+    "F2": {
+      "src": "vo/F2.wav",
+      "dur": 1.98,
+      "temp": false,
+      "words": [
+        {
+          "w": "Bruno,",
+          "s": 0.02,
+          "e": 0.3
+        },
+        {
+          "w": "what's",
+          "s": 0.3,
+          "e": 0.67
+        },
+        {
+          "w": "my",
+          "s": 0.67,
+          "e": 0.79
+        },
+        {
+          "w": "push-up",
+          "s": 0.79,
+          "e": 1.22
+        },
+        {
+          "w": "count",
+          "s": 1.22,
+          "e": 1.52
+        },
+        {
+          "w": "this",
+          "s": 1.52,
+          "e": 1.78
+        },
+        {
+          "w": "month?",
+          "s": 1.78,
+          "e": 2
+        }
+      ],
+      "text": "Bruno, what's my push-up count this month?",
+      "sourceClip": "IMG_9804",
+      "sourceIn": 0.52,
+      "sourceOut": 2.5
+    },
+    "F3": {
+      "src": "vo/F3.wav",
+      "dur": 2.52,
+      "temp": false,
+      "words": [
+        {
+          "w": "Okay,",
+          "s": 0.03,
+          "e": 2.07
+        },
+        {
+          "w": "twenty",
+          "s": 2.07,
+          "e": 2.31
+        },
+        {
+          "w": "more.",
+          "s": 2.31,
+          "e": 2.5
+        }
+      ],
+      "text": "Okay, twenty more.",
+      "sourceClip": "IMG_9804",
+      "sourceIn": 3.76,
+      "sourceOut": 6.28
+    },
+    "F4": {
+      "src": "vo/F4.wav",
+      "dur": 1.12,
+      "temp": false,
+      "words": [
+        {
+          "w": "How",
+          "s": 0.11,
+          "e": 0.46
+        },
+        {
+          "w": "many",
+          "s": 0.46,
+          "e": 1.07
+        },
+        {
+          "w": "meters?",
+          "s": 1.07,
+          "e": 2
+        }
+      ],
+      "text": "How many meters?",
+      "sourceClip": "IMG_9808",
+      "sourceIn": 2.16,
+      "sourceOut": 3.28
+    },
+    "F5": {
+      "src": "vo/F5.wav",
+      "dur": 0.91,
+      "temp": false,
+      "words": [
+        {
+          "w": "Ah,",
+          "s": 0.11,
+          "e": 0.43
+        },
+        {
+          "w": "nice!",
+          "s": 0.43,
+          "e": 1
+        }
+      ],
+      "text": "Ah, nice!",
+      "sourceClip": "IMG_9810",
+      "sourceIn": 1.29,
+      "sourceOut": 2.2
+    },
+    "F6": {
+      "src": "vo/F6.wav",
+      "dur": 0.5,
+      "temp": false,
+      "words": [
+        {
+          "w": "Okay.",
+          "s": 0.11,
+          "e": 0.5
+        }
+      ],
+      "text": "Okay.",
+      "sourceClip": "IMG_9815",
+      "sourceIn": 2.6,
+      "sourceOut": 3.1
+    },
+    "F7": {
+      "src": "vo/F7.wav",
+      "dur": 1.41,
+      "temp": false,
+      "words": [
+        {
+          "w": "Nice",
+          "s": 0.09,
+          "e": 0.29
+        },
+        {
+          "w": "session,",
+          "s": 0.29,
+          "e": 0.94
+        },
+        {
+          "w": "Bruno.",
+          "s": 0.94,
+          "e": 1.36
+        }
+      ],
+      "text": "Nice session, Bruno.",
+      "sourceClip": "IMG_9821",
+      "sourceIn": 3.94,
+      "sourceOut": 5.35
+    }
+  },
+  "screens": {
+    "B-COLD": {
+      "src": "screenslock/B-COLD.mp4",
+      "dur": 4.1,
+      "events": {
+        "clip:bruno-callout@0.1": 0.1,
+        "L04bStart": 0.8,
+        "lineStart": 0.8,
+        "L04bDone": 1.91
+      },
+      "lineStart": 0.8
+    },
+    "B-L04": {
+      "src": "screenslock/B-L04.mp4",
+      "dur": 6.6,
+      "events": {
+        "clip:bruno-urge@0.14": 0.14,
+        "L04Start": 0.6,
+        "lineStart": 0.6,
+        "L04Done": 5.7
+      },
+      "lineStart": 0.6
+    },
+    "B-L05": {
+      "src": "screenslock/B-L05.mp4",
+      "dur": 6.433333,
+      "events": {
+        "L05Start": 0.6,
+        "lineStart": 0.6,
+        "chartIn": 1.4,
+        "clip:bruno-getdown@2.05": 2.05,
+        "L05Done": 5.43
+      },
+      "lineStart": 0.6
+    },
+    "B-L06": {
+      "src": "screenslock/B-L06.mp4",
+      "dur": 6.8,
+      "events": {
+        "toolStart": 0.15,
+        "toolDone": 1,
+        "L06Start": 1.4,
+        "clip:bruno-talk@-2.6": 1.4,
+        "lineStart": 1.4,
+        "L06Done": 5.9
+      },
+      "lineStart": 1.4
+    },
+    "B-L07": {
+      "src": "screenslock/B-L07.mp4",
+      "dur": 5.933333,
+      "events": {
+        "L07Start": 0.6,
+        "lineStart": 0.6,
+        "clip:bruno-sprint@0.9": 0.9,
+        "L07Done": 4.93
+      },
+      "lineStart": 0.6
+    },
+    "B-L08": {
+      "src": "screenslock/B-L08.mp4",
+      "dur": 4.466667,
+      "events": {
+        "finish": 0.87,
+        "lineStart": 1.47,
+        "L08Start": 1.47
+      },
+      "lineStart": 1.47
+    },
+    "B-L09": {
+      "src": "screenslock/B-L09.mp4",
+      "dur": 5.833333,
+      "events": {
+        "clip:bruno-talk@-4": 0.5,
+        "lineStart": 0.5
+      },
+      "lineStart": 0.5
+    },
+    "S01": {
+      "src": "screenslock/S01.mp4",
+      "dur": 5.4,
+      "events": {
+        "homeIn": 0.1,
+        "figureStart": 0.1,
+        "standing": 0.6,
+        "wave": 2.1,
+        "figureRest": 4.1
+      },
+      "lineStart": null
+    },
+    "S02": {
+      "src": "screenslock/S02.mp4",
+      "dur": 5.2,
+      "events": {
+        "tapConnect": 0.6,
+        "connecting": 0.78,
+        "connected": 1.9,
+        "liveHr": 2.5,
+        "homeWithChip": 4.06
+      },
+      "lineStart": null
+    },
+    "S03": {
+      "src": "screenslock/S03.mp4",
+      "dur": 6.633333,
+      "events": {
+        "pickerOpen": 0.42,
+        "L01Start": 0.95,
+        "L01Done": 3.04,
+        "swipe": 3.34,
+        "L02Start": 3.99,
+        "L02Done": 5.38,
+        "tapCreate": 6.08
+      },
+      "lineStart": null
+    },
+    "S04": {
+      "src": "screenslock/S04.mp4",
+      "dur": 13.2,
+      "events": {
+        "libraryOpen": 0.62,
+        "pickPhoto": 1.55,
+        "typeName": 2.55,
+        "dictateStart": 3.25,
+        "dictateDone": 4.78,
+        "sculptStart": 5.18,
+        "reveal": 8.3,
+        "L03Start": 8.75,
+        "L03Done": 12.17,
+        "tapStart": 12.67
+      },
+      "lineStart": null
+    },
+    "S05": {
+      "src": "screenslock/S05.mp4",
+      "dur": 9.3,
+      "events": {
+        "listening": 0.35,
+        "F1Start": 0.6,
+        "F1Done": 2.66,
+        "thinking": 2.81,
+        "L04Start": 3.41,
+        "replyStart": 3.41,
+        "L04Done": 8.51
+      },
+      "lineStart": null
+    },
+    "S06": {
+      "src": "screenslock/S06.mp4",
+      "dur": 11.866667,
+      "events": {
+        "listening": 0,
+        "F2Start": 0.5,
+        "F2Done": 2.48,
+        "thinking": 2.63,
+        "L05Start": 3.23,
+        "replyStart": 3.23,
+        "chartIn": 4.03,
+        "L05Done": 8.06,
+        "F3Start": 8.56,
+        "F3Done": 11.08
+      },
+      "lineStart": null
+    },
+    "S07": {
+      "src": "screenslock/S07.mp4",
+      "dur": 10.066667,
+      "events": {
+        "listening": 0,
+        "F4Start": 0.5,
+        "F4Done": 1.62,
+        "toolStart": 1.82,
+        "toolDone": 2.92,
+        "L06Start": 3.37,
+        "replyStart": 3.37,
+        "L06Done": 7.87,
+        "F5Start": 8.37,
+        "F5Done": 9.28
+      },
+      "lineStart": null
+    },
+    "S09": {
+      "src": "screenslock/S09.mp4",
+      "dur": 6.2,
+      "events": {
+        "finish": 1.07,
+        "L08Start": 1.67
+      },
+      "lineStart": null
+    },
+    "S10": {
+      "src": "screenslock/S10.mp4",
+      "dur": 7.5,
+      "events": {
+        "listening": 0,
+        "F7Start": 0.3,
+        "F7Done": 1.71,
+        "L09Start": 2.16,
+        "L09Done": 7.01
+      },
+      "lineStart": null
+    }
+  },
+  "bruno": {
+    "callout": {
+      "src": "bruno/bruno-callout-prores.mov",
+      "dur": 4
+    },
+    "celebrate": {
+      "src": "bruno/bruno-celebrate-prores.mov",
+      "dur": 4
+    },
+    "getdown": {
+      "src": "bruno/bruno-getdown-prores.mov",
+      "dur": 4
+    },
+    "listen": {
+      "src": "bruno/bruno-listen-prores.mov",
+      "dur": 4
+    },
+    "reveal": {
+      "src": "bruno/bruno-reveal-prores.mov",
+      "dur": 4
+    },
+    "sprint": {
+      "src": "bruno/bruno-sprint-prores.mov",
+      "dur": 4
+    },
+    "talk": {
+      "src": "bruno/bruno-talk-prores.mov",
+      "dur": 8
+    },
+    "urge": {
+      "src": "bruno/bruno-urge-prores.mov",
+      "dur": 8
+    }
+  },
+  "music": {
+    "files": [
+      "coldopen_peak.wav",
+      "end_stinger.wav",
+      "music_bed_v1.wav",
+      "pizz_bed.wav",
+      "score_climb.wav",
+      "score_drive.wav",
+      "score_drop.wav",
+      "score_final.wav",
+      "score_full.wav",
+      "score_peak.wav",
+      "score_space.wav"
+    ],
+    "manifest": {
+      "bpm": 120,
+      "meter": "4/4",
+      "bar": 2,
+      "key": "D minor (final chord D major)",
+      "generator": "Google Lyria via Gemini API (Interactions API); SynthID-watermarked",
+      "sourceScore": "media/music/raw/score_b.mp3",
+      "sourceDownbeat0": 0.02,
+      "loudness": "score sections share one gain: full score -16 LUFS integrated; mix them under VO with ducking",
+      "files": [
+        {
+          "id": "score_drop",
+          "file": "media/music/score_drop.wav",
+          "duration": 14,
+          "bars": 7,
+          "sourceIn": 2.012,
+          "sourceOut": 16.012,
+          "firstDownbeat": 0.008,
+          "description": "Downbeat hit + full heroic theme (7 bars). Bar 1 downbeat = the drop.",
+          "lufs": -17.1,
+          "truePeak": -3.9,
+          "hits": [
+            0.008,
+            2.008,
+            4.008,
+            6.008,
+            8.008,
+            10.008,
+            12.008
+          ]
+        },
+        {
+          "id": "score_drive",
+          "file": "media/music/score_drive.wav",
+          "duration": 16,
+          "bars": 8,
+          "sourceIn": 16.012,
+          "sourceOut": 32.012,
+          "firstDownbeat": 0.008,
+          "description": "Full driving theme, loud (8 bars). Montage / reps.",
+          "lufs": -14,
+          "truePeak": -4.1,
+          "hits": [
+            0.008,
+            2.008,
+            4.008,
+            6.008,
+            8.008,
+            10.008,
+            12.008,
+            14.008
+          ]
+        },
+        {
+          "id": "score_space",
+          "file": "media/music/score_space.wav",
+          "duration": 8,
+          "bars": 4,
+          "sourceIn": 32.012,
+          "sourceOut": 40.012,
+          "firstDownbeat": 0.008,
+          "description": "Thinned texture, low strings + pulse (4 bars). Room for questions.",
+          "lufs": -22.7,
+          "truePeak": -4.2,
+          "hits": [
+            0.008,
+            2.008,
+            4.008,
+            6.008
+          ]
+        },
+        {
+          "id": "score_climb",
+          "file": "media/music/score_climb.wav",
+          "duration": 8,
+          "bars": 4,
+          "sourceIn": 40.012,
+          "sourceOut": 48.012,
+          "firstDownbeat": 0.008,
+          "description": "Rising climb, strong hit on bar 1, tension builds (4 bars). Sprint.",
+          "lufs": -20.4,
+          "truePeak": -4.5,
+          "hits": [
+            0.008,
+            2.008,
+            4.008,
+            6.008
+          ]
+        },
+        {
+          "id": "score_peak",
+          "file": "media/music/score_peak.wav",
+          "duration": 8,
+          "bars": 4,
+          "sourceIn": 48.012,
+          "sourceOut": 56.012,
+          "firstDownbeat": 0.008,
+          "description": "Climax, loudest (4 bars).",
+          "lufs": -14.2,
+          "truePeak": -4.1,
+          "hits": [
+            0.008,
+            2.008,
+            4.008,
+            6.008
+          ]
+        },
+        {
+          "id": "score_final",
+          "file": "media/music/score_final.wav",
+          "duration": 4.2,
+          "bars": 2.1,
+          "sourceIn": 56.012,
+          "sourceOut": 60.212,
+          "firstDownbeat": 0.008,
+          "description": "Final held chord and its natural decay (score ends ~59.7 s).",
+          "lufs": -16.8,
+          "truePeak": -4.2,
+          "hits": [
+            0.008,
+            2.008,
+            4.008
+          ]
+        },
+        {
+          "id": "score_full",
+          "file": "media/music/score_full.wav",
+          "duration": 61.989,
+          "description": "Whole Lyria cue. Downbeats at 0.02 + 2k s. Loud drive bars 8-15, thin bars 16-19, climb 20-23 (hit at 40.02), peak 24-27, final chord from 56.02, silence after 59.7.",
+          "lufs": -16,
+          "truePeak": -3.9,
+          "downbeats": [
+            0.02,
+            2.02,
+            4.02,
+            6.02,
+            8.02,
+            10.02,
+            12.02,
+            14.02,
+            16.02,
+            18.02,
+            20.02,
+            22.02,
+            24.02,
+            26.02,
+            28.02,
+            30.02,
+            32.02,
+            34.02,
+            36.02,
+            38.02,
+            40.02,
+            42.02,
+            44.02,
+            46.02,
+            48.02,
+            50.02,
+            52.02,
+            54.02,
+            56.02,
+            58.02
+          ]
+        },
+        {
+          "id": "coldopen_peak",
+          "file": "media/music/coldopen_peak.wav",
+          "duration": 3,
+          "sourceIn": 50.012,
+          "description": "3.0 s of the climax (same theme as the drop), hard cut to silence at the end (12 ms fade). Downbeats at 0.008 and 2.008.",
+          "lufs": -14.4,
+          "truePeak": -4.2,
+          "hits": [
+            0.008,
+            1.008,
+            2.008
+          ]
+        },
+        {
+          "id": "pizz_bed",
+          "file": "media/music/pizz_bed.wav",
+          "duration": 14,
+          "description": "Light pizzicato/celesta/marimba bed for the partner infographic (7 bars, 120 BPM, D major). 250 ms fade-in, 1 s fade-out. -20 LUFS.",
+          "lufs": -20,
+          "truePeak": -7.7,
+          "sourceIn": 4.008,
+          "hits": [
+            0.008,
+            2.008,
+            4.008,
+            6.008,
+            8.008,
+            10.008,
+            12.008
+          ]
+        },
+        {
+          "id": "end_stinger",
+          "file": "media/music/end_stinger.wav",
+          "duration": 4.45,
+          "description": "One full-orchestra D major hit at 0.0 s ringing out in a hall (~3 s). For the end card.",
+          "lufs": -16,
+          "truePeak": -5.2,
+          "hits": [
+            0
+          ]
+        },
+        {
+          "id": "music_bed_v1",
+          "file": "media/music/music_bed_v1.wav",
+          "duration": 111,
+          "description": "All pieces laid on the PLAN v1 timeline, no ducking applied.",
+          "layout": [
+            {
+              "piece": "coldopen_peak",
+              "at": 0
+            },
+            {
+              "piece": "score bars 1-4 (drop)",
+              "at": 40.992
+            },
+            {
+              "piece": "score bars 16-19 (space)",
+              "at": 48.992
+            },
+            {
+              "piece": "score bars 8-13 (drive)",
+              "at": 56.992
+            },
+            {
+              "piece": "score bars 20-23 (climb)",
+              "at": 68.992
+            },
+            {
+              "piece": "score bars 24-25 (peak)",
+              "at": 76.992
+            },
+            {
+              "piece": "score bars 28-end (final chord)",
+              "at": 80.992
+            },
+            {
+              "piece": "pizz_bed",
+              "at": 92
+            },
+            {
+              "piece": "end_stinger",
+              "at": 106
+            }
+          ]
+        }
+      ],
+      "timelineHits_v1": {
+        "coldOpenHardCut": 3,
+        "drop": 41,
+        "spaceStart": 49,
+        "driveBackUp": 57,
+        "sprintHit": 69,
+        "climbBars": [
+          69,
+          71,
+          73,
+          75
+        ],
+        "peak": 77,
+        "finalChord": 81,
+        "finalChordRingsOutBy": 84.7,
+        "pizzBed": [
+          92,
+          106
+        ],
+        "endStinger": 106
+      },
+      "mixNotes": [
+        "Coach and Fynn lines are -16 LUFS. Under dialogue duck the score by 10-12 dB (attack 80 ms, release 400 ms); in the clear, ride it at 0 to -3 dB.",
+        "Cold open: coldopen_peak ends with a hard cut at 3.0 s; leave true silence after it (no ambience) for >= 0.5 s.",
+        "The drop's downbeat is at 0.008 s into score_drop.wav: line it up with the 'D' of \"Don't drop it now\" in L04 (about 3.9 s into L04.wav).",
+        "All pieces are 120 BPM, bar = 2 s, so any cut on a 2 s grid from a downbeat stays in time."
+      ]
+    }
+  },
+  "sfx": {
+    "files": [
+      "amb_IMG_9781.wav",
+      "amb_IMG_9786.wav",
+      "amb_IMG_9792.wav",
+      "amb_IMG_9795.wav",
+      "amb_IMG_9818.wav",
+      "amb_IMG_9819.wav",
+      "amb_IMG_9821.wav",
+      "evt_IMG_9781_00_51.wav",
+      "evt_IMG_9781_02_21.wav",
+      "evt_IMG_9781_03_27.wav",
+      "evt_IMG_9786_00_84.wav",
+      "evt_IMG_9786_01_68.wav",
+      "evt_IMG_9786_03_94.wav",
+      "evt_IMG_9819_01_00.wav",
+      "evt_IMG_9819_02_41.wav",
+      "evt_IMG_9819_05_98.wav",
+      "evt_IMG_9821_00_88.wav",
+      "evt_IMG_9821_02_61.wav",
+      "evt_IMG_9821_03_41.wav",
+      "ui_check.wav",
+      "ui_chime.wav",
+      "ui_heartbeat.wav",
+      "ui_pop.wav",
+      "ui_sparkle.wav",
+      "ui_tap.wav",
+      "ui_whoosh.wav"
+    ],
+    "manifest": [
+      {
+        "id": "ui_tap",
+        "file": "media/sfx/ui_tap.wav",
+        "duration": 0.05,
+        "kind": "ui (synthesised)",
+        "description": "Short crisp tap / button press (50 ms). Attack at 0.",
+        "momentaryMax": -24.5,
+        "truePeak": -1
+      },
+      {
+        "id": "ui_pop",
+        "file": "media/sfx/ui_pop.wav",
+        "duration": 0.12,
+        "kind": "ui (synthesised)",
+        "description": "Rounded rising pop for UI elements appearing (120 ms).",
+        "momentaryMax": -20,
+        "truePeak": -3.7
+      },
+      {
+        "id": "ui_check",
+        "file": "media/sfx/ui_check.wav",
+        "duration": 0.34,
+        "kind": "ui (synthesised)",
+        "description": "Success check: two rising notes E6->B6, second at 75 ms (340 ms).",
+        "momentaryMax": -20,
+        "truePeak": -8.7
+      },
+      {
+        "id": "ui_sparkle",
+        "file": "media/sfx/ui_sparkle.wav",
+        "duration": 0.7,
+        "kind": "ui (synthesised)",
+        "description": "Magic sparkle: bell grains 2.6-7 kHz over 0.4 s, tail to 0.7 s (sculpting / reveal).",
+        "momentaryMax": -21,
+        "truePeak": -9.9
+      },
+      {
+        "id": "ui_whoosh",
+        "file": "media/sfx/ui_whoosh.wav",
+        "duration": 0.55,
+        "kind": "ui (synthesised)",
+        "description": "Whoosh / swipe: noise swell with a rising band, peak at ~0.3 s (550 ms).",
+        "momentaryMax": -20,
+        "truePeak": -8.5
+      },
+      {
+        "id": "ui_chime",
+        "file": "media/sfx/ui_chime.wav",
+        "duration": 1.6,
+        "kind": "ui (synthesised)",
+        "description": "Bright bell chime, D major arpeggiated in 60 ms steps, 1.6 s ring (matches the D major score).",
+        "momentaryMax": -20,
+        "truePeak": -10.9
+      },
+      {
+        "id": "ui_heartbeat",
+        "file": "media/sfx/ui_heartbeat.wav",
+        "duration": 0.25,
+        "kind": "ui (synthesised)",
+        "description": "Soft low heartbeat (lub-dub, 250 ms) for the HR capsule / watch connect.",
+        "momentaryMax": -22,
+        "truePeak": -4
+      },
+      {
+        "id": "amb_IMG_9781",
+        "file": "media/sfx/amb_IMG_9781.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "flat, leaving: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9781",
+        "sourceIn": 2,
+        "sourceOut": 4.5
+      },
+      {
+        "id": "amb_IMG_9786",
+        "file": "media/sfx/amb_IMG_9786.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "front door / street: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9786",
+        "sourceIn": 3,
+        "sourceOut": 5.5
+      },
+      {
+        "id": "amb_IMG_9795",
+        "file": "media/sfx/amb_IMG_9795.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "wide boulevard: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9795",
+        "sourceIn": 3.25,
+        "sourceOut": 5.75
+      },
+      {
+        "id": "amb_IMG_9792",
+        "file": "media/sfx/amb_IMG_9792.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "running, breathing: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9792",
+        "sourceIn": 2.5,
+        "sourceOut": 5
+      },
+      {
+        "id": "amb_IMG_9818",
+        "file": "media/sfx/amb_IMG_9818.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "street to the door: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9818",
+        "sourceIn": 9,
+        "sourceOut": 11.5
+      },
+      {
+        "id": "amb_IMG_9819",
+        "file": "media/sfx/amb_IMG_9819.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "at / through the door: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9819",
+        "sourceIn": 2.75,
+        "sourceOut": 5.25
+      },
+      {
+        "id": "amb_IMG_9821",
+        "file": "media/sfx/amb_IMG_9821.wav",
+        "duration": 2.5,
+        "kind": "ambience (clip audio)",
+        "description": "hallway: steadiest 2.5 s without speech, 0.3 s fades; loop/crossfade it under cuts. Raw level (not normalised).",
+        "sourceClip": "IMG_9821",
+        "sourceIn": 0,
+        "sourceOut": 2.5
+      },
+      {
+        "id": "evt_IMG_9786_00_84",
+        "file": "media/sfx/evt_IMG_9786_00_84.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9786",
+        "sourceIn": 0.72,
+        "transientAt": 0.84,
+        "onsetRatio": 4.3
+      },
+      {
+        "id": "evt_IMG_9786_01_68",
+        "file": "media/sfx/evt_IMG_9786_01_68.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9786",
+        "sourceIn": 1.56,
+        "transientAt": 1.68,
+        "onsetRatio": 3.3
+      },
+      {
+        "id": "evt_IMG_9786_03_94",
+        "file": "media/sfx/evt_IMG_9786_03_94.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9786",
+        "sourceIn": 3.82,
+        "transientAt": 3.94,
+        "onsetRatio": 4.3
+      },
+      {
+        "id": "evt_IMG_9819_01_00",
+        "file": "media/sfx/evt_IMG_9819_01_00.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9819",
+        "sourceIn": 0.88,
+        "transientAt": 1,
+        "onsetRatio": 4.5
+      },
+      {
+        "id": "evt_IMG_9819_02_41",
+        "file": "media/sfx/evt_IMG_9819_02_41.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9819",
+        "sourceIn": 2.29,
+        "transientAt": 2.41,
+        "onsetRatio": 3
+      },
+      {
+        "id": "evt_IMG_9819_05_98",
+        "file": "media/sfx/evt_IMG_9819_05_98.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9819",
+        "sourceIn": 5.86,
+        "transientAt": 5.98,
+        "onsetRatio": 8.6
+      },
+      {
+        "id": "evt_IMG_9821_00_88",
+        "file": "media/sfx/evt_IMG_9821_00_88.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9821",
+        "sourceIn": 0.76,
+        "transientAt": 0.88,
+        "onsetRatio": 1.9
+      },
+      {
+        "id": "evt_IMG_9821_02_61",
+        "file": "media/sfx/evt_IMG_9821_02_61.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9821",
+        "sourceIn": 2.49,
+        "transientAt": 2.61,
+        "onsetRatio": 5.8
+      },
+      {
+        "id": "evt_IMG_9821_03_41",
+        "file": "media/sfx/evt_IMG_9821_03_41.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9821",
+        "sourceIn": 3.29,
+        "transientAt": 3.41,
+        "onsetRatio": 1.9
+      },
+      {
+        "id": "evt_IMG_9781_00_51",
+        "file": "media/sfx/evt_IMG_9781_00_51.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9781",
+        "sourceIn": 0.39,
+        "transientAt": 0.51,
+        "onsetRatio": 6
+      },
+      {
+        "id": "evt_IMG_9781_02_21",
+        "file": "media/sfx/evt_IMG_9781_02_21.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9781",
+        "sourceIn": 2.09,
+        "transientAt": 2.21,
+        "onsetRatio": 6.2
+      },
+      {
+        "id": "evt_IMG_9781_03_27",
+        "file": "media/sfx/evt_IMG_9781_03_27.wav",
+        "duration": 1.02,
+        "kind": "transient candidate (clip audio)",
+        "description": "Strongest transient in the clip outside speech (door, step or handling noise). Chosen by onset strength only: check against picture before use. Transient at 0.12 s.",
+        "sourceClip": "IMG_9781",
+        "sourceIn": 3.15,
+        "transientAt": 3.27,
+        "onsetRatio": 2.4
+      }
+    ]
+  },
+  "espresso": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\" width=\"640\" height=\"400\" role=\"img\" aria-labelledby=\"dv8e8a73-t dv8e8a73-d\" font-family=\"Saans, &#39;Helvetica Neue&#39;, Helvetica, Arial, sans-serif\">\n<title id=\"dv8e8a73-t\">Line chart</title>\n<desc id=\"dv8e8a73-d\">Line chart. 29 categories, Nov 1 to Today. Highest Today at 380; lowest Nov 1 at 20. Cumulative rose from 20 in Nov 1 to 380 in Today. Reference line at 400: Goal 400. Some figures are approximate.</desc>\n<rect width=\"640\" height=\"400\" fill=\"#ffffff\" data-role=\"background\"/>\n<g data-role=\"caption\"><title>Source</title>\n<text x=\"320\" y=\"377.6\" font-size=\"10\" fill=\"#5c5c5c\" text-anchor=\"middle\" data-role=\"caption\">Some figures are approximate</text>\n</g>\n<g data-role=\"axis-title\"><title>Y axis: Cumulative</title>\n<text x=\"20\" y=\"28.36\" font-size=\"11\" fill=\"#000000\" data-role=\"axis-title\">Cumulative</text>\n</g>\n<g data-role=\"grid\"><title>Gridlines</title>\n<line x1=\"48.92\" y1=\"263.73\" x2=\"620\" y2=\"263.73\" stroke=\"#9a9a9a\" stroke-width=\"0.75\" stroke-dasharray=\"0.1 3.5\" stroke-linecap=\"round\"/>\n<line x1=\"48.92\" y1=\"189.82\" x2=\"620\" y2=\"189.82\" stroke=\"#9a9a9a\" stroke-width=\"0.75\" stroke-dasharray=\"0.1 3.5\" stroke-linecap=\"round\"/>\n<line x1=\"48.92\" y1=\"115.91\" x2=\"620\" y2=\"115.91\" stroke=\"#9a9a9a\" stroke-width=\"0.75\" stroke-dasharray=\"0.1 3.5\" stroke-linecap=\"round\"/>\n<line x1=\"48.92\" y1=\"42\" x2=\"620\" y2=\"42\" stroke=\"#9a9a9a\" stroke-width=\"0.75\" stroke-dasharray=\"0.1 3.5\" stroke-linecap=\"round\"/>\n</g>\n<g data-role=\"axis\"><title>X axis</title>\n<line x1=\"48.92\" y1=\"337.64\" x2=\"620\" y2=\"337.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n</g>\n<g data-role=\"axis\"><title>Y axis: Cumulative</title>\n<line x1=\"48.92\" y1=\"42\" x2=\"48.92\" y2=\"337.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"44.92\" y1=\"337.64\" x2=\"48.92\" y2=\"337.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<text x=\"40.92\" y=\"341.61\" font-size=\"11\" fill=\"#000000\" text-anchor=\"end\" data-role=\"tick\">0</text>\n<line x1=\"44.92\" y1=\"263.73\" x2=\"48.92\" y2=\"263.73\" stroke=\"#000000\" stroke-width=\"1\"/>\n<text x=\"40.92\" y=\"267.7\" font-size=\"11\" fill=\"#000000\" text-anchor=\"end\" data-role=\"tick\">100</text>\n<line x1=\"44.92\" y1=\"189.82\" x2=\"48.92\" y2=\"189.82\" stroke=\"#000000\" stroke-width=\"1\"/>\n<text x=\"40.92\" y=\"193.79\" font-size=\"11\" fill=\"#000000\" text-anchor=\"end\" data-role=\"tick\">200</text>\n<line x1=\"44.92\" y1=\"115.91\" x2=\"48.92\" y2=\"115.91\" stroke=\"#000000\" stroke-width=\"1\"/>\n<text x=\"40.92\" y=\"119.88\" font-size=\"11\" fill=\"#000000\" text-anchor=\"end\" data-role=\"tick\">300</text>\n<line x1=\"44.92\" y1=\"42\" x2=\"48.92\" y2=\"42\" stroke=\"#000000\" stroke-width=\"1\"/>\n<text x=\"40.92\" y=\"45.97\" font-size=\"11\" fill=\"#000000\" text-anchor=\"end\" data-role=\"tick\">400</text>\n</g>\n<g data-role=\"series\"><title>Cumulative</title>\n<path d=\"M54.92 322.86L74.89 322.86L94.86 311.77L114.82 296.99L134.79 289.6L154.76 278.51L174.72 260.03L194.69 248.95L214.66 234.17L234.63 234.17L254.59 226.77L274.56 211.99L294.53 200.91L314.49 193.52L334.46 178.73L354.43 167.65L374.4 167.65L394.36 160.26L414.33 141.78L434.3 130.69L454.26 119.61L474.23 104.82L494.2 97.43L514.16 86.35L534.13 86.35L554.1 71.56L574.07 64.17L594.03 64.17L614 56.78\" fill=\"none\" stroke=\"#ff5a1f\" stroke-width=\"6\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n<path d=\"M54.92 322.86L74.89 322.86L94.86 311.77L114.82 296.99L134.79 289.6L154.76 278.51L174.72 260.03L194.69 248.95L214.66 234.17L234.63 234.17L254.59 226.77L274.56 211.99L294.53 200.91L314.49 193.52L334.46 178.73L354.43 167.65L374.4 167.65L394.36 160.26L414.33 141.78L434.3 130.69L454.26 119.61L474.23 104.82L494.2 97.43L514.16 86.35L534.13 86.35L554.1 71.56L574.07 64.17L594.03 64.17L614 56.78\" fill=\"none\" stroke=\"#000000\" stroke-width=\"2.25\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>\n<circle cx=\"614\" cy=\"56.78\" r=\"3.5\" fill=\"#ff5a1f\" stroke=\"#000000\" stroke-width=\"1\" data-role=\"point\"/>\n</g>\n<rect x=\"48.92\" y=\"42\" width=\"15.98\" height=\"295.64\" fill=\"transparent\"><title>Nov 1\n20</title></rect>\n<rect x=\"64.91\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>2\n20</title></rect>\n<rect x=\"84.87\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>3\n35</title></rect>\n<rect x=\"104.84\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>4\n55</title></rect>\n<rect x=\"124.81\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>5\n65</title></rect>\n<rect x=\"144.77\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>6\n80</title></rect>\n<rect x=\"164.74\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>7\n105</title></rect>\n<rect x=\"184.71\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>8\n120</title></rect>\n<rect x=\"204.68\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>9\n140</title></rect>\n<rect x=\"224.64\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>10\n140</title></rect>\n<rect x=\"244.61\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>11\n150</title></rect>\n<rect x=\"264.58\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>12\n170</title></rect>\n<rect x=\"284.54\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>13\n185</title></rect>\n<rect x=\"304.51\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>14\n195</title></rect>\n<rect x=\"324.48\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>15\n215</title></rect>\n<rect x=\"344.44\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>16\n230</title></rect>\n<rect x=\"364.41\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>17\n230</title></rect>\n<rect x=\"384.38\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>18\n240</title></rect>\n<rect x=\"404.35\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>19\n265</title></rect>\n<rect x=\"424.31\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>20\n280</title></rect>\n<rect x=\"444.28\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>21\n295</title></rect>\n<rect x=\"464.25\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>22\n315</title></rect>\n<rect x=\"484.21\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>23\n325</title></rect>\n<rect x=\"504.18\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>24\n340</title></rect>\n<rect x=\"524.15\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>25\n340</title></rect>\n<rect x=\"544.12\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>26\n360</title></rect>\n<rect x=\"564.08\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>27\n370</title></rect>\n<rect x=\"584.05\" y=\"42\" width=\"19.97\" height=\"295.64\" fill=\"transparent\"><title>28\n370</title></rect>\n<rect x=\"604.02\" y=\"42\" width=\"15.98\" height=\"295.64\" fill=\"transparent\"><title>Today\n380</title></rect>\n<g data-role=\"axis\"><title>X axis</title>\n<line x1=\"54.92\" y1=\"337.64\" x2=\"54.92\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"114.82\" y1=\"337.64\" x2=\"114.82\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"174.72\" y1=\"337.64\" x2=\"174.72\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"234.63\" y1=\"337.64\" x2=\"234.63\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"294.53\" y1=\"337.64\" x2=\"294.53\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"354.43\" y1=\"337.64\" x2=\"354.43\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"414.33\" y1=\"337.64\" x2=\"414.33\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"474.23\" y1=\"337.64\" x2=\"474.23\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"534.13\" y1=\"337.64\" x2=\"534.13\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n<line x1=\"594.03\" y1=\"337.64\" x2=\"594.03\" y2=\"341.64\" stroke=\"#000000\" stroke-width=\"1\"/>\n</g>\n<g data-role=\"tick\"><title>X axis</title>\n<text x=\"54.92\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">Nov 1</text>\n<text x=\"114.82\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">4</text>\n<text x=\"174.72\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">7</text>\n<text x=\"234.63\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">10</text>\n<text x=\"294.53\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">13</text>\n<text x=\"354.43\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">16</text>\n<text x=\"414.33\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">19</text>\n<text x=\"474.23\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">22</text>\n<text x=\"534.13\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">25</text>\n<text x=\"594.03\" y=\"354\" font-size=\"11\" fill=\"#000000\" text-anchor=\"middle\" data-role=\"tick\">28</text>\n</g>\n<g data-role=\"mark\"><title>Reference line: Goal 400</title>\n<line x1=\"48.92\" y1=\"42\" x2=\"620\" y2=\"42\" stroke=\"#000000\" stroke-width=\"1\" stroke-dasharray=\"6 3\"/>\n<text x=\"620\" y=\"36.36\" font-size=\"11\" fill=\"#000000\" text-anchor=\"end\" stroke=\"#ffffff\" stroke-width=\"3\" stroke-linejoin=\"round\" data-role=\"label\">Goal 400</text>\n</g>\n</svg>",
+  "mix": true
+}

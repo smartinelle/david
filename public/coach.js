@@ -135,6 +135,94 @@
     if (coach?.id === "david" && DAVID_POSES[pose]) return DAVID_POSES[pose];
     return cutoutFor(coach);
   }
+  // Motion clips on true alpha. Each entry is the figure's standing box in the
+  // 720×1280 clip canvas, so the clip lands exactly where the still cutout stands.
+  const CLIP_FRAMES = {
+    "david-welcome": { top: 128, bottom: 1169, cx: 350 },
+    "david-callout": { top: 168, bottom: 1131, cx: 368 },
+    "david-celebrate": { top: 238, bottom: 1086, cx: 357 },
+    "david-listen": { top: 135, bottom: 1142, cx: 370 },
+    "david-thinking": { top: 177, bottom: 1122, cx: 371 },
+    "bruno-talk": { top: 153, bottom: 1109, cx: 367 },
+    "bruno-urge": { top: 165, bottom: 1127, cx: 367 },
+    "bruno-callout": { top: 150, bottom: 1119, cx: 368 },
+    "bruno-sprint": { top: 157, bottom: 1159, cx: 366 },
+    "bruno-getdown": { top: 175, bottom: 1194, cx: 368 },
+    "bruno-celebrate": { top: 175, bottom: 1194, cx: 368 },
+    "bruno-reveal": { top: 175, bottom: 1194, cx: 368 },
+    "bruno-listen": { top: 175, bottom: 1194, cx: 368 },
+  };
+  const DEFAULT_CLIP_FRAME = { top: 150, bottom: 1110, cx: 360 };
+  const PRESET_CLIPS = {
+    david: { welcome: "david-welcome", callout: "david-callout", celebrate: "david-celebrate", listen: "david-listen" },
+  };
+  const CLIP_NAME_RE = /^[a-z0-9-]{1,60}$/;
+  function clipFor(coach, pose) {
+    const own = coach?.clips && typeof coach.clips === "object" ? coach.clips[pose] : null;
+    if (typeof own === "string" && CLIP_NAME_RE.test(own)) return own;
+    return (isPreset(coach) && PRESET_CLIPS[coach.id]?.[pose]) || null;
+  }
+  // WebKit plays HEVC with alpha (.mov); everyone else plays VP9 with alpha (.webm).
+  const ua = navigator.userAgent;
+  const clipExt = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua) ? "mov" : "webm";
+  function stopClip(ground) {
+    if (!ground) return;
+    ground.querySelectorAll(".figure-clip").forEach((v) => { v.pause(); v.remove(); });
+    ground.classList.remove("has-clip");
+    delete ground.dataset.clip;
+  }
+  function playClip(ground, name, { loop = false, from = 0 } = {}) {
+    if (!ground) return null;
+    if (!name || prefersReducedMotion()) { stopClip(ground); return null; }
+    const current = ground.querySelector(".figure-clip:not(.is-leaving)");
+    if (current && ground.dataset.clip === name && loop) return current;
+    // The previous clip stays until the next one has a frame: no flash of the still cutout.
+    const leaving = [...ground.querySelectorAll(".figure-clip")];
+    for (const v of leaving) v.classList.add("is-leaving");
+    const frame = CLIP_FRAMES[name] || DEFAULT_CLIP_FRAME;
+    const height = frame.bottom - frame.top;
+    const video = document.createElement("video");
+    video.className = "figure-clip";
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("aria-hidden", "true");
+    video.loop = loop;
+    video.preload = "auto";
+    video.style.setProperty("--clip-scale", (1280 / height).toFixed(4));
+    video.style.setProperty("--clip-foot", ((1280 - frame.bottom) / height).toFixed(4));
+    video.style.setProperty("--clip-cx", (frame.cx / 720).toFixed(4));
+    video.addEventListener("loadeddata", () => {
+      video.classList.add("is-ready");
+      ground.classList.add("has-clip");
+      setTimeout(() => leaving.forEach((v) => { v.pause(); v.remove(); }), 220);
+    }, { once: true });
+    video.addEventListener("error", () => { if (video.isConnected) stopClip(ground); }, { once: true });
+    video.src = "assets/coaches/" + name + "." + clipExt;
+    if (from > 0) video.currentTime = from;
+    ground.dataset.clip = name;
+    ground.append(video);
+    video.play()?.catch?.(() => { if (video.isConnected && !video.classList.contains("is-ready")) stopClip(ground); });
+    return video;
+  }
+
+  // Words fade in one after another; the text itself is complete from the start.
+  function setWords(el, text, wordMs) {
+    const parts = String(text || "").split(/(\s+)/);
+    let i = 0;
+    el.replaceChildren(...parts.filter(Boolean).map((part) => {
+      if (/^\s+$/.test(part)) return document.createTextNode(part);
+      const word = document.createElement("span");
+      word.className = "w";
+      word.style.setProperty("--i", String(i++));
+      word.textContent = part;
+      return word;
+    }));
+    if (wordMs) el.style.setProperty("--word-ms", Math.round(wordMs) + "ms");
+    return i;
+  }
+
   function orderCoaches(list) {
     const presets = PRESET_ORDER.map((id) => list.find((c) => c.id === id && !c.custom)).filter(Boolean);
     return [...presets, ...list.filter((c) => !presets.includes(c))];
@@ -202,6 +290,8 @@
       app.toggleAttribute("data-speaking", isSpeaking);
       if (!isSpeaking) clearPreviewPlaying();
       syncControls();
+      renderLiveFigure();
+      renderVoiceFigure();
     },
   });
 
@@ -231,6 +321,8 @@
       }
       announce({ off: "Voice off", connecting: "Connecting microphone", listen: "Listening", reply: "Thinking", speaking: "Speaking" }[voiceState] || "");
       syncControls();
+      renderLiveFigure();
+      renderVoiceFigure();
     },
   };
   const voice = nativeVoice ? nativeVoiceSession(nativeVoice, voiceOptions) : voiceSession(voiceOptions);
@@ -278,7 +370,9 @@
     $("live-voice").setAttribute("aria-label", live ? "Stop talking" : "Talk to your coach");
     $("live-voice").disabled = sending && !live;
     const paused = workout?.status === "paused";
-    $("live-state").textContent = live || speaking() ? voiceWord() || "Recording" : paused ? "Paused" : "Recording";
+    // The capsule is narrow: one short word, never "<name> is speaking".
+    const shortWord = speaking() ? "Speaking" : { connecting: "Connecting…", listen: "Listening", reply: "Thinking" }[voiceState];
+    $("live-state").textContent = shortWord || (paused ? "Paused" : "Recording");
     $("live-mute").setAttribute("aria-pressed", String(muted));
     $("live-mute").setAttribute("aria-label", muted ? "Unmute coach" : "Mute coach");
     $("live-mute").querySelector("use").setAttribute("href", muted ? "#i-speaker-off" : "#i-speaker");
@@ -302,10 +396,12 @@
     clearTimeout(homeTimer);
     if (state !== "on" || quietHome || prefersReducedMotion() || document.hidden) {
       app.dataset.home = "off";
+      renderVoiceFigure();
       return;
     }
     app.dataset.home = "leaving";
     homeTimer = setTimeout(() => { if (app.dataset.home === "leaving") app.dataset.home = "off"; }, 280);
+    renderVoiceFigure();
   }
 
   function showHome() {
@@ -313,6 +409,8 @@
     $("home-start").disabled = false;
     renderHomeSub();
     app.dataset.home = "on";
+    playClip($("home-figure").parentElement, clipFor(currentCoach(), "welcome"));
+    renderVoiceFigure();
   }
 
   function settleHome() {
@@ -368,31 +466,109 @@
   });
 
   function appendUser(text) {
-    if (!text) return;
+    if (!text) return null;
     hideGreeting();
     const bubble = document.createElement("p");
-    bubble.className = "msg-user";
+    bubble.className = "msg-user is-new";
     bubble.textContent = text;
     thread.append(bubble);
     scrollThread(true);
+    return bubble;
   }
 
-  function noteCoachLine(text) {
-    lastCoachLine = { text, at: Date.now() };
+  function noteCoachLine(text, wordMs = 0) {
+    lastCoachLine = { text, at: Date.now(), wordMs };
     renderLiveCaption();
   }
 
-  function appendCoachLine(text, { cue = false, restoring = false } = {}) {
+  function appendCoachLine(text, { cue = false, restoring = false, wordMs = 0 } = {}) {
     if (!text) return null;
     $("thinking")?.remove();
     hideGreeting();
     const line = document.createElement("p");
     line.className = "msg-coach" + (cue ? " is-cue" : "");
-    line.textContent = text;
+    if (restoring || prefersReducedMotion()) line.textContent = text;
+    else setWords(line, text, wordMs);
     thread.append(line);
-    if (!restoring) noteCoachLine(text);
+    if (!restoring) noteCoachLine(text, wordMs);
     scrollThread(!restoring);
     return line;
+  }
+
+  // While a workout is live, answers stay on the live screen: the latest rich result
+  // (chart, tool call) shows under the metrics; the chat keeps its own copy.
+  function liveResultsOn() {
+    return false; // reverted: answers during a run stay in the white chat (user decision)
+  }
+  function showLiveResult(el) {
+    const box = $("live-rich");
+    el.classList.add("is-live", "is-new");
+    box.replaceChildren(el);
+    box.hidden = false;
+    $("view-live").toggleAttribute("data-rich", true);
+    return el;
+  }
+  function clearLiveResult() {
+    const box = $("live-rich");
+    if (box.hidden) return;
+    box.replaceChildren();
+    box.hidden = true;
+    $("view-live").removeAttribute("data-rich");
+  }
+
+  // A tool the coach called (directions, weather…): one quiet two-line row, never a widget.
+  function buildToolRow(name, detail) {
+    const row = document.createElement("div");
+    row.className = "msg-tool is-new";
+    row.dataset.state = "working";
+    const icon = document.createElement("span");
+    icon.className = "tool-icon";
+    icon.innerHTML = '<svg aria-hidden="true"><use href="#i-pin"/></svg>';
+    const copy = document.createElement("span");
+    copy.className = "tool-copy";
+    const label = document.createElement("span");
+    label.className = "tool-name";
+    label.textContent = name.trim().slice(0, 40);
+    if (typeof detail === "string" && detail.trim()) {
+      const sub = document.createElement("span");
+      sub.textContent = " · " + detail.trim().slice(0, 40);
+      label.append(sub);
+    }
+    const result = document.createElement("span");
+    result.className = "tool-result";
+    result.textContent = "Working…";
+    copy.append(label, result);
+    const status = document.createElement("span");
+    status.className = "tool-status";
+    const spin = document.createElement("i");
+    spin.className = "spinner";
+    status.append(spin);
+    row.append(icon, copy, status);
+    const done = (text) => {
+      row.dataset.state = "done";
+      const check = document.createElement("span");
+      check.className = "check-dot";
+      check.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
+      status.replaceChildren(check);
+      const value = document.createElement("span");
+      value.textContent = typeof text === "string" && text.trim() ? text.trim().slice(0, 60) : "Done";
+      result.replaceChildren(value);
+    };
+    return { row, done };
+  }
+  function appendToolRow({ name, detail } = {}) {
+    if (typeof name !== "string" || !name.trim()) return null;
+    $("thinking")?.remove();
+    hideGreeting();
+    const inThread = buildToolRow(name, detail);
+    thread.append(inThread.row);
+    scrollThread(true);
+    const onLive = liveResultsOn() ? buildToolRow(name, detail) : null;
+    if (onLive) showLiveResult(onLive.row);
+    return {
+      row: onLive ? onLive.row : inThread.row,
+      done(text) { inThread.done(text); onLive?.done(text); },
+    };
   }
 
   function showThinking() {
@@ -420,6 +596,9 @@
   }
 
   function appendCoachTurn(turn, restoring = false) {
+    for (const tool of Array.isArray(turn.tools) ? turn.tools.slice(0, 4) : []) {
+      appendToolRow(tool || {})?.done(tool?.result);
+    }
     appendCoachLine(turn.reply, { restoring });
     if (turn.routeRequested && hasSensors) {
       const card = document.createElement("div");
@@ -552,6 +731,8 @@
     // corner icon before), so it isn't requested or shown here.
     thread.append(card);
     renderWorkoutScene(workout);
+    if (!restoring && liveResultsOn()) return showLiveResult(card.cloneNode(true));
+    return card;
   }
 
   // ---------------------------------------------------------------- turns
@@ -564,6 +745,7 @@
     const generation = chatGeneration;
     const coach = currentCoach();
     if (input.text) appendUser(input.text);
+    clearLiveResult(); // a new question replaces the last answer on the live screen
     const thinking = showThinking();
     try {
       if (workout) await records.flushSamples().catch(() => {});
@@ -665,7 +847,8 @@
     homeFigure.parentElement.classList.toggle("is-figure", !isPreset(c) && !c.cutout);
     $("profile-coach-avatar").src = avatar;
     // Custom coaches only have a full figure: zoom the round avatar onto the head.
-    for (const img of [$("nav-face"), $("profile-coach-avatar")]) img.parentElement.classList.toggle("is-figure", !isPreset(c));
+    const headCrop = /-(?:avatar|face)\.png$/.test(avatar);
+    for (const img of [$("nav-face"), $("profile-coach-avatar")]) img.parentElement.classList.toggle("is-figure", !isPreset(c) && !headCrop);
     $("profile-coach-name").textContent = c.name;
     $("onboarding-title").textContent = "Meet " + c.name + ".";
     $("onboarding-figure").src = poseFor(c, "welcome");
@@ -714,6 +897,7 @@
   function clearPreviewPlaying() {
     previewKey = null;
     $("picker-bubble").classList.remove("is-playing");
+    for (const slide of $("picker-track").children) slide.classList.remove("is-speaking");
   }
 
   function renderPicker(focusIndex = selectedIndex) {
@@ -795,6 +979,7 @@
     player.stop();
     previewKey = key;
     $("picker-bubble").classList.add("is-playing");
+    $("picker-track").children[pickerIndex]?.classList.add("is-speaking");
     const result = await player.speak({
       previewAsset: PREVIEW_CLIPS.has(c.id) && !c.custom ? "assets/coaches/" + c.id + "-preview.mp3?v=2" : undefined,
       coach: c.id,
@@ -1003,14 +1188,7 @@
         announce(coach.name + " is ready in Choose your coach.");
         return;
       }
-      revealedCoach = coach;
-      $("reveal-figure").src = cutoutFor(coach);
-      $("reveal-figure").alt = coach.name;
-      $("reveal-title").textContent = "Meet " + coach.name + ".";
-      $("reveal-line").textContent = coach.cue || "";
-      $("reveal-line").hidden = !coach.cue;
-      $("reveal-start").textContent = "Start running with " + coach.name.split(" ")[0];
-      setCreateStep("reveal");
+      showReveal(coach);
     } catch (error) {
       job.done = true;
       sculptProgress(false);
@@ -1024,6 +1202,17 @@
       if (createJob === job) setCreateControls(true);
     }
   };
+  function showReveal(coach) {
+    revealedCoach = coach;
+    $("reveal-figure").src = cutoutFor(coach);
+    $("reveal-figure").alt = coach.name;
+    $("reveal-title").textContent = "Meet " + coach.name + ".";
+    $("reveal-line").textContent = coach.cue || "";
+    $("reveal-line").hidden = !coach.cue;
+    $("reveal-start").textContent = "Start running with " + coach.name.split(" ")[0];
+    stopClip($("reveal-figure").parentElement);
+    setCreateStep("reveal");
+  }
   $("reveal-start").onclick = () => {
     const coach = revealedCoach;
     closeCreate();
@@ -1314,6 +1503,37 @@
     if ($("live-figure").getAttribute("src") !== src) $("live-figure").src = src;
     const finishSrc = poseFor(c, "celebrate");
     if ($("finish-figure").getAttribute("src") !== finishSrc) $("finish-figure").src = finishSrc;
+    // While the coach talks his talk clip loops; a reaction plays its own clip once.
+    const liveGround = $("live-figure").parentElement;
+    if (liveGround.dataset.lock) {
+      // a scripted reaction is playing
+    } else if (app.dataset.mode === "live") {
+      const talk = speaking() && clipFor(c, "talk");
+      const listen = !talk && (voiceState === "listen" || voiceState === "reply") && clipFor(c, "listen");
+      const reaction = !talk && !listen && reactionPose && clipFor(c, reactionPose);
+      if (talk) playClip(liveGround, talk, { loop: true });
+      else if (listen) playClip(liveGround, listen, { loop: true });
+      else if (reaction) { if (liveGround.dataset.clip !== reaction) playClip(liveGround, reaction); }
+      else if (liveGround.dataset.clip && !reactionPose) stopClip(liveGround);
+    } else if (liveGround.dataset.clip) {
+      stopClip(liveGround);
+    }
+  }
+
+  // Chat in voice mode: the coach's figure listens and talks above the voice bar.
+  function renderVoiceFigure() {
+    const ground = $("voice-coach");
+    const c = currentCoach();
+    const show = voiceState !== "off" && app.dataset.mode === "chat" && app.dataset.home !== "on";
+    app.toggleAttribute("data-voice-figure", show);
+    const img = $("voice-figure");
+    const src = cutoutFor(c);
+    if (img.getAttribute("src") !== src) img.src = src;
+    if (!show) { if (ground.dataset.clip) stopClip(ground); return; }
+    if (ground.dataset.lock) return; // a scripted reaction is playing
+    const clip = speaking() ? clipFor(c, "talk") : clipFor(c, "listen");
+    if (clip) playClip(ground, clip, { loop: true });
+    else if (ground.dataset.clip) stopClip(ground);
   }
 
   // Reactions replace the figure in place for a moment; they never add a second figure.
@@ -1336,9 +1556,15 @@
     const show = w && lastCoachLine.text && lastCoachLine.at >= (w.started || 0);
     caption.hidden = !show;
     if (show && caption.textContent !== lastCoachLine.text) {
+      // The clamp box stacks child elements, so the words live one level deeper.
       const text = document.createElement("span");
-      text.textContent = lastCoachLine.text;
+      const words = document.createElement("span");
+      words.className = "caption-words";
+      if (prefersReducedMotion()) words.textContent = lastCoachLine.text;
+      else setWords(words, lastCoachLine.text, lastCoachLine.wordMs);
+      text.append(words);
       caption.replaceChildren(text);
+      $("live-heard").classList.add("is-answered");
     }
   }
 
@@ -1357,6 +1583,10 @@
     $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
     $("live-hero").classList.toggle("is-empty", !reading);
     $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
+    const delta = Number.isFinite(w.paceDeltaS) && w.paceDeltaS !== 0 && reading ? Math.round(w.paceDeltaS) : null;
+    const deltaText = delta === null ? "" : (delta < 0 ? "−" : "+") + Math.abs(delta) + " s vs yesterday";
+    if ($("live-delta").textContent !== deltaText) $("live-delta").textContent = deltaText;
+    $("live-delta").hidden = !deltaText;
     $("live-hr-cell").hidden = !liveHr;
     $("live-hr").textContent = liveHr || "";
     const hasDistance = w.track.length > 0;
@@ -1382,19 +1612,23 @@
     const sub = [];
     if (w.peakHr) sub.push("Peak " + w.peakHr + " bpm");
     sub.push(new Intl.DateTimeFormat(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" }).format(new Date(w.started)));
-    $("finish-sub").textContent = sub.join(" · ");
     const seconds = Math.floor(Number(w.elapsedMs) / 1000);
     const hasDistance = w.track.length > 0 && w.distanceM > 0;
     const stats = [];
-    if (hasDistance) stats.push(["Distance", km(w.distanceM), "km"]);
+    if (hasDistance) stats.push(["Distance", (w.distanceM / 1000).toFixed(Math.round(w.distanceM / 10) % 10 ? 2 : 1), "km"]);
     stats.push(["Time", clock(seconds), ""]);
     if (hasDistance && w.distanceM >= 50 && seconds > 0) {
       if (ride) stats.push(["Avg speed", ((w.distanceM / seconds) * 3.6).toFixed(1), "km/h"]);
       else stats.push(["Avg pace", pace(Math.round(seconds / (w.distanceM / 1000))), "/km"]);
     }
     if (w.avgHr) stats.push(["Avg heart rate", String(w.avgHr), "bpm"]);
-    $("finish-stats").replaceChildren(...stats.map(([label, value, unit]) => {
+    else if (w.peakHr) stats.push(["Peak heart rate", String(w.peakHr), "bpm"]);
+    const key = JSON.stringify(stats);
+    if ($("finish-stats").dataset.key !== key) {
+    $("finish-stats").dataset.key = key;
+    $("finish-stats").replaceChildren(...stats.map(([label, value, unit], i) => {
       const cell = document.createElement("div");
+      cell.style.setProperty("--i", String(i));
       const dt = document.createElement("dt");
       dt.textContent = label;
       const dd = document.createElement("dd");
@@ -1407,9 +1641,67 @@
       cell.append(dt, dd);
       return cell;
     }));
+    if (app.dataset.mode === "finish") countUpStats();
+    }
+    // The coach's closing line is the sub-line; without one, peak and day.
     const line = lastCoachLine.at >= w.changed ? lastCoachLine.text : "";
-    $("finish-line").textContent = line;
-    $("finish-line").hidden = !line;
+    const subText = line || sub.join(" · ");
+    if ($("finish-sub").textContent !== subText) {
+      if (line && !prefersReducedMotion()) setWords($("finish-sub"), line, lastCoachLine.wordMs);
+      else $("finish-sub").textContent = subText;
+    }
+    $("finish-line").hidden = true;
+  }
+
+  // Finish numbers count up from zero in their own format (3.20, 17:40, 176).
+  function countUpStats() {
+    if (prefersReducedMotion()) return;
+    const cells = [...$("finish-stats").querySelectorAll("dd")].map((dd) => {
+      const node = dd.firstChild;
+      const final = node?.nodeType === 3 ? node.nodeValue : "";
+      const clockMatch = /^(\d+):(\d{2})$/.exec(final);
+      const num = clockMatch ? Number(clockMatch[1]) * 60 + Number(clockMatch[2]) : Number(final);
+      const decimals = clockMatch ? 0 : (final.split(".")[1] || "").length;
+      return Number.isFinite(num) && final ? { node, final, num, clock: Boolean(clockMatch), decimals } : null;
+    }).filter(Boolean);
+    const started = performance.now();
+    const duration = 900;
+    const step = (now) => {
+      const t = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      for (const c of cells) {
+        if (t >= 1) { c.node.nodeValue = c.final; continue; }
+        const v = c.num * eased;
+        c.node.nodeValue = c.clock ? Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0") : v.toFixed(c.decimals);
+      }
+      if (t < 1) requestAnimationFrame(step);
+    };
+    for (const c of cells) c.node.nodeValue = c.clock ? "0:00" : (0).toFixed(c.decimals);
+    requestAnimationFrame(step);
+  }
+
+  function launchConfetti() {
+    const hero = document.querySelector(".finish-hero");
+    hero.querySelector(".confetti")?.remove();
+    if (prefersReducedMotion()) return;
+    const layer = document.createElement("div");
+    layer.className = "confetti";
+    layer.setAttribute("aria-hidden", "true");
+    const colors = ["#ff5a1f", "#ff9a3d", "#ffffff", "#ffd2bd", "#ff5a1f"];
+    // A fixed pattern (no randomness): the burst looks the same every time.
+    for (let i = 0; i < 44; i++) {
+      const piece = document.createElement("i");
+      const a = (i * 0.618034) % 1, b = (i * 0.754877) % 1, c = (i * 0.569840) % 1;
+      piece.style.setProperty("--x", (4 + a * 92).toFixed(1) + "%");
+      piece.style.setProperty("--c", colors[i % colors.length]);
+      piece.style.setProperty("--d", (b * 0.5).toFixed(2) + "s");
+      piece.style.setProperty("--t", (2.1 + c * 1.2).toFixed(2) + "s");
+      piece.style.setProperty("--dx", ((b - 0.5) * 120).toFixed(0) + "px");
+      piece.style.setProperty("--fall", (320 + c * 200).toFixed(0) + "px");
+      piece.style.setProperty("--r", ((a - 0.5) * 1400).toFixed(0) + "deg");
+      layer.append(piece);
+    }
+    hero.prepend(layer);
   }
 
   function setMode(next) {
@@ -1419,7 +1711,16 @@
     $("view-live").hidden = next !== "live";
     $("view-finish").hidden = next !== "finish";
     document.querySelector('meta[name="theme-color"]').content = next === "chat" ? "#FFFFFF" : "#000000";
-    if (next === "finish") playReaction("celebrate");
+    if (next === "finish") {
+      playReaction("celebrate");
+      launchConfetti();
+      countUpStats();
+      playClip($("finish-figure").parentElement, clipFor(currentCoach(), "celebrate"));
+    } else {
+      stopClip($("finish-figure").parentElement);
+    }
+    renderLiveFigure();
+    renderVoiceFigure();
     if (next === "chat") scrollThread(true);
   }
 
@@ -1570,13 +1871,49 @@
     $("workout-history-empty").hidden = rows.length > 0;
   }
 
+  // Connect → connecting → ✓ live reading. The trail is rebuilt only when its
+  // state changes, so the check and the heartbeat don't restart on every update.
+  function sourceTrail(el, state, bpm) {
+    const key = state + ":" + (bpm || "");
+    if (el.dataset.key === key) return;
+    const was = el.dataset.key || "";
+    el.dataset.key = key;
+    el.className = "row-trail tabular source-status" + ({ connect: " is-action", connected: " is-connected", live: " is-live" }[state] || "");
+    const check = () => {
+      const dot = document.createElement("span");
+      dot.className = "check-dot";
+      dot.innerHTML = '<svg aria-hidden="true"><use href="#i-check"/></svg>';
+      return dot;
+    };
+    if (state === "connecting") {
+      const spin = document.createElement("i");
+      spin.className = "spinner";
+      el.replaceChildren(spin, document.createTextNode("Connecting…"));
+    } else if (state === "live") {
+      const heart = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      heart.setAttribute("class", "heart");
+      heart.setAttribute("aria-hidden", "true");
+      heart.innerHTML = '<use href="#i-heart"/>';
+      heart.style.setProperty("--beat", (60 / bpm).toFixed(3) + "s");
+      const value = document.createElement("span");
+      value.className = "bpm";
+      value.textContent = bpm + " bpm";
+      el.replaceChildren(heart, value);
+      if (!was.startsWith("live")) el.closest(".row")?.classList.add("is-flash");
+    } else if (state === "connected") {
+      el.replaceChildren(check(), document.createTextNode("Connected"));
+    } else {
+      el.textContent = state === "phone" ? "On iPhone" : "Connect";
+    }
+  }
+
   function renderSources(sensor) {
     const connected = sensor.monitorConnected;
-    const status = !hasSensors ? "On iPhone" : connected ? (liveHr ? "Connected · " + liveHr + " bpm" : "Connected") : "Connect";
-    for (const id of ["profile-watch-status", "onboarding-monitor-status"]) {
-      $(id).textContent = status;
-      $(id).classList.toggle("is-live", Boolean(connected));
-    }
+    const connecting = !connected && hasSensors && /searching|connecting/i.test(sensor.deviceStatus || "");
+    const state = !hasSensors ? "phone" : connected ? (liveHr ? "live" : "connected") : connecting ? "connecting" : "connect";
+    const name = typeof sensor.deviceName === "string" && sensor.deviceName.trim() ? sensor.deviceName.trim().slice(0, 40) : "Heart-rate monitor";
+    for (const id of ["profile-monitor-name", "onboarding-monitor-name"]) $(id).textContent = name;
+    for (const id of ["profile-watch-status", "onboarding-monitor-status"]) sourceTrail($(id), state, liveHr);
     $("profile-monitor").disabled = Boolean(connected);
     $("onboarding-monitor").disabled = Boolean(connected);
     if (connected && /Searching/.test($("sources-note").textContent)) $("sources-note").textContent = "";
@@ -1635,8 +1972,10 @@
 
     const hr = sensor.native ? sensor.latestHr : workout?.status === "active" && w.latestHr;
     liveHr = hr && Date.now() - hr.at < 15000 ? hr.value : null;
+    if (liveHr && $("hr-chip").hidden) $("hr-chip").classList.add("is-new");
     $("hr-chip").hidden = !liveHr;
     $("bpm").textContent = liveHr || "";
+    if (liveHr) $("hr-chip").style.setProperty("--beat", (60 / liveHr).toFixed(3) + "s");
     renderSources(sensor);
 
     plannedRoute = sensor.route || [];
@@ -1703,6 +2042,19 @@
   }
 
   // ---------------------------------------------------------------- init
+  // The launch-video recording mode (public/demo.js, inert without ?demo=)
+  // drives these same functions with a script instead of a microphone.
+  window.davidDemo?.attach?.({
+    app, thread, records, player, voiceOptions,
+    appendUser, appendCoachLine, appendToolRow, appendChartCard, showThinking, setWords,
+    setMode, syncMode, renderFinish, applyCoach, chooseCoach, openPicker, closePicker,
+    scrollPickerTo, updatePickerInfo, openCreate, setCreateStep, showReveal, openProfile,
+    playClip, stopClip, clipFor, playReaction, setAmplitude, showHome, countUpStats, renderVoiceFigure, renderLiveFigure,
+    showLiveResult, clearLiveResult,
+    get coaches() { return coaches; },
+    set coaches(list) { coaches = orderCoaches(list); },
+    currentCoach,
+  });
   applyCoach();
   syncControls();
   loadCoaches();

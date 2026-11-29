@@ -285,7 +285,8 @@ test("custom coaches sculpt in the background, once per request", { skip }, asyn
 
 test("a custom coach's voice and tagline follow how it should talk", async () => {
   const { styleFromVibe, taglineFromVibe } = await import("../server/coaches.mjs");
-  assert.equal(styleFromVibe("Gruff Berlin bear. Short sentences. Zero excuses."), "hype-sarge");
+  assert.equal(styleFromVibe("Gruff Berlin bear. Short sentences. Zero excuses."), "gruff-bear");
+  assert.equal(styleFromVibe("Drill sergeant, loud and relentless"), "hype-sarge");
   assert.equal(styleFromVibe("Calm trail runner"), "calm-steady");
   assert.equal(styleFromVibe("Data nerd who loves splits"), "crisp-analytical");
   assert.equal(styleFromVibe("Warm and motivating"), "warm-direct");

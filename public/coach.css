@@ -260,6 +260,19 @@ body:has(.app[data-mode="live"]), body:has(.app[data-mode="finish"]) { backgroun
 .chart-svg [stroke="#7D756B" i], .chart-svg [stroke="#6E665C" i], .chart-svg [stroke="#9B9489" i], .chart-svg [stroke="#8C857B" i] { stroke: var(--v3-ink-3); }
 .chart-svg [fill="#EA4B0A" i] { fill: var(--v3-accent); }
 .chart-svg [stroke="#EA4B0A" i] { stroke: var(--v3-accent); }
+/* F13 Espresso charts arrive in Espresso's own template; theme them to V3 through
+   its data-role hooks. The card already carries the title, so Espresso's titles go. */
+.chart-svg svg:has([data-role]) text { font-size: 21px; fill: var(--v3-ink-2); }
+.chart-svg [data-role="background"] { fill: transparent; }
+.chart-svg [data-role="title"], .chart-svg [data-role="caption"], .chart-svg [data-role="axis-title"] { display: none; }
+.chart-svg [data-role="axis"] line { stroke: var(--v3-hairline); stroke-width: 2; }
+.chart-svg g[data-role="axis"] ~ g[data-role="axis"] text { display: none; } /* y values: the card states them */
+.chart-svg [data-role="grid"] line { stroke: var(--v3-hairline); stroke-width: 1.5; stroke-dasharray: none; }
+.chart-svg [data-role="series"] path { stroke: var(--v3-accent); }
+.chart-svg [data-role="series"] path + path { stroke-width: 6; }
+.chart-svg [data-role="point"] { r: 9px; fill: var(--v3-accent); stroke: #fff; stroke-width: 4; }
+.chart-svg [data-role="mark"] line, .chart-svg line[data-role="mark"] { stroke: var(--v3-ink-3); stroke-width: 2.5; }
+.chart-svg text[data-role="label"] { stroke: none; fill: var(--v3-ink-2); }
 .card-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 8px 16px 14px; color: var(--v3-ink-2); font-size: 13px; line-height: 18px;
@@ -540,13 +553,13 @@ dialog::backdrop {
 .live-note:empty { display: none; }
 .live-note { margin: 12px 0 0; color: var(--v3-workout-ink-2); font-size: 13px; line-height: 18px; }
 .live-stage { flex: 1; min-height: 120px; position: relative; display: flex; justify-content: flex-end; align-items: flex-end; padding: 8px var(--margin) 0; }
-.live-stage .figure-ground { height: 100%; max-height: 360px; width: 52%; }
+.live-stage .figure-ground { height: 100%; max-height: 326px; width: 46%; }
 .caption-card {
   position: absolute; left: var(--margin); top: 16px; z-index: 2; max-width: 62%;
   padding: 12px 16px; border-radius: 20px; background: var(--v3-workout-fill); color: #fff;
   font-size: 16px; line-height: 22px;
 }
-.caption-card span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.caption-card > span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .live-dock { position: relative; flex: none; padding: 16px var(--margin) calc(8px + max(var(--safe-bottom), 26px)); }
 .capsule {
   position: relative; z-index: 1; display: flex; align-items: center; gap: 8px;
@@ -655,7 +668,179 @@ dialog::backdrop {
 .finish-line { margin: 20px 0 0; font-size: 17px; line-height: 24px; }
 .finish-sheet .btn-primary { margin-top: 24px; }
 
+/* ============ MOTION ============ */
+/* Motion clips on true alpha play over the still cutout, framed so the clip's
+   standing pose lands exactly where the cutout stands (per-clip --clip-* vars:
+   scale = canvas height / figure height, foot = space under the feet, cx = figure centre). */
+.figure-clip {
+  position: absolute; z-index: 2; left: 50%; bottom: calc(-100% * var(--clip-foot, 0));
+  height: calc(100% * var(--clip-scale, 1)); width: auto; max-width: none; aspect-ratio: 9 / 16;
+  transform: translateX(calc(-100% * var(--clip-cx, .5)));
+  pointer-events: none; opacity: 0; transition: opacity .18s ease;
+}
+.figure-clip.is-ready { opacity: 1; }
+.figure-ground.has-clip > .cutout { opacity: 0 !important; transition: opacity .18s ease .1s; }
+
+/* Voice mode in the chat: the coach stands above the voice bar (V3: voice gets the
+   full figure), the thread keeps its newest lines clear of him. */
+.voice-coach { display: none; height: 250px; width: 70%; margin: 0 auto 12px; pointer-events: none; }
+.app[data-voice-figure] .voice-coach { display: block; animation: rise .4s cubic-bezier(.2, .9, .3, 1) both; }
+.app[data-voice-figure] .thread { padding-bottom: 384px; scroll-padding-bottom: 384px; }
+.app[data-voice-figure] .nav-coach .face { visibility: hidden; }
+.app[data-home="on"] .home-title { animation: rise .5s cubic-bezier(.2, .9, .3, 1) .18s both; }
+@keyframes rise { from { opacity: 0; translate: 0 12px; } }
+@keyframes pop { from { opacity: 0; scale: .5; } 60% { scale: 1.12; } }
+@keyframes spin { to { rotate: 1turn; } }
+@keyframes beat { 0%, 60%, 100% { scale: 1; } 20% { scale: 1.22; } 35% { scale: .96; } }
+
+/* Replies arrive word by word (the text is complete from the start for screen readers). */
+/* Opacity and a 3 px rise only: WebKit can leave a filter blur behind on inline text. */
+.w { display: inline-block; opacity: 0; animation: word-in .34s ease-out forwards; animation-delay: calc(var(--i) * var(--word-ms, 26ms)); }
+@keyframes word-in { from { opacity: 0; translate: 0 3px; } to { opacity: 1; translate: 0 0; } }
+.msg-user.is-new { animation: bubble-in .32s cubic-bezier(.2, .9, .3, 1.15) both; transform-origin: 100% 100%; }
+@keyframes bubble-in { from { opacity: 0; scale: .9; } }
+.msg-user.is-live .w { animation-duration: .22s; }
+.card.is-new, .msg-tool.is-new { animation: card-in .5s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes card-in { from { opacity: 0; translate: 0 18px; scale: .98; } }
+
+/* Tool call: one quiet two-line row in the thread, never a widget. */
+.msg-tool {
+  align-self: flex-start; display: flex; align-items: center; gap: 12px; min-width: 248px; max-width: 100%;
+  margin: 0; padding: 10px 14px 10px 10px; border: 1px solid var(--v3-hairline); border-radius: 16px;
+}
+.tool-icon { width: 36px; height: 36px; flex: none; border-radius: var(--radius-tile); background: var(--v3-fill); display: grid; place-items: center; }
+.tool-icon svg { width: 18px; height: 18px; }
+.tool-copy { flex: 1; min-width: 0; display: grid; }
+.tool-name { font-weight: 600; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tool-name span { color: var(--v3-ink-2); font-weight: 400; }
+.tool-result { color: var(--v3-ink-3); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.msg-tool[data-state="done"] .tool-result { color: var(--v3-ink-2); }
+.tool-result > span { display: inline-block; animation: rise .3s cubic-bezier(.2, .9, .3, 1) both; }
+.tool-status { flex: none; width: 20px; height: 20px; display: grid; place-items: center; }
+.msg-tool[data-state="done"] .check-dot { animation: pop .42s cubic-bezier(.2, .9, .3, 1.2) both; }
+@keyframes fade-in { from { opacity: 0; } }
+.spinner {
+  display: inline-block; width: 14px; height: 14px; flex: none; border-radius: 50%;
+  border: 2px solid var(--v3-hairline); border-top-color: var(--v3-ink-2); animation: spin .8s linear infinite;
+}
+.check-dot { width: 18px; height: 18px; flex: none; border-radius: 50%; background: var(--v3-positive); color: #fff; display: inline-grid; place-items: center; }
+.check-dot svg { width: 12px; height: 12px; }
+
+/* Heart-rate source: Connect → connecting → live reading. */
+.source-status { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.source-status.is-action { height: 32px; padding: 0 14px; border-radius: var(--radius-pill); background: var(--v3-bg); color: var(--v3-ink); font-weight: 600; }
+.source-status.is-live { color: var(--v3-ink); font-weight: 600; animation: fade-in .2s ease both; }
+.source-status.is-connected { color: var(--v3-positive); font-weight: 500; }
+.source-status .check-dot { animation: pop .42s cubic-bezier(.2, .9, .3, 1.2) both; }
+.source-status .heart, .hr-chip svg { color: var(--v3-accent); animation: beat var(--beat, .83s) ease-out infinite; }
+.source-status .heart { width: 15px; height: 15px; }
+.source-status .bpm { animation: fade-in .3s ease both; }
+.row.is-flash { animation: row-flash 1.1s ease-out; }
+@keyframes row-flash { from { background: rgba(255, 90, 31, 0.14); } }
+.hr-chip.is-new { animation: pop .45s cubic-bezier(.2, .9, .3, 1.2) both; }
+
+/* Picker: the previewing coach moves with his voice. */
+.picker-slide.is-speaking .cutout { animation: talk-bob .42s ease-in-out infinite alternate; transform-origin: 50% 100%; }
+@keyframes talk-bob { to { scale: 1.012 .988; translate: 0 1px; } }
+
+/* Live transcript and reply on the black workout screen. */
+.metric-row { display: flex; align-items: baseline; gap: 10px; margin-top: 4px; }
+.metric-row .metric-label { margin-top: 0; }
+.metric-delta { color: var(--v3-accent); font-size: 13px; line-height: 16px; font-weight: 600; }
+.metric-delta:not([hidden]) { animation: rise .4s cubic-bezier(.2, .9, .3, 1) both; }
+/* Answers during a run: dark cards under the metrics; the metrics go compact meanwhile. */
+.live-rich { flex: none; display: grid; gap: 10px; margin: 14px var(--margin) 0; }
+.live-rich > * { margin: 0; }
+.live-rich .card { background: var(--v3-workout-fill); border-color: transparent; color: #fff; }
+.live-rich .card-meta, .live-rich .card-foot { color: var(--v3-workout-ink-2); }
+.live-rich .chart-svg { padding: 6px 12px 0; }
+.live-rich .chart-svg svg { max-height: 116px; }
+.live-rich .chart-card .card-head { padding: 12px 14px 0; }
+.live-rich .chart-card .card-foot { padding: 4px 14px 10px; }
+.live-rich .chart-svg svg text, .live-rich .chart-svg svg:has([data-role]) text { fill: var(--v3-workout-ink-2); }
+.live-rich .chart-svg [data-role="axis"] line, .live-rich .chart-svg [data-role="grid"] line { stroke: rgba(255, 255, 255, 0.14); }
+.live-rich .chart-svg [data-role="mark"] line { stroke: rgba(255, 255, 255, 0.4); }
+.live-rich .chart-svg [data-role="point"] { stroke: var(--v3-workout-fill); }
+.live-rich .msg-tool { align-self: auto; background: var(--v3-workout-fill); border-color: transparent; color: #fff; }
+.live-rich .tool-icon { background: #2c2c2e; color: #fff; }
+.live-rich .tool-name span, .live-rich .msg-tool[data-state="done"] .tool-result { color: var(--v3-workout-ink-2); }
+.live-rich .tool-result { color: #636366; }
+.live-rich .spinner { border-color: #3a3a3c; border-top-color: var(--v3-workout-ink-2); }
+.live-view .live-hero .metric-hero { transition: font-size .35s cubic-bezier(.2, .9, .3, 1), line-height .35s cubic-bezier(.2, .9, .3, 1); }
+.live-view[data-rich] .live-metrics { display: flex; align-items: flex-end; gap: 28px; padding-top: 12px; }
+.live-view[data-rich] .metric-hero { font-size: 56px; line-height: 56px; }
+.live-view[data-rich] .live-secondary { margin-top: 0; }
+.live-view[data-rich] .live-note { display: none; }
+
+/* Transcript and reply keep to a left column so they never touch the coach's head. */
+.live-talk {
+  position: absolute; z-index: 3; left: var(--margin); right: calc(var(--margin) + 42%); top: 12px;
+  display: flex; flex-direction: column; gap: 10px; pointer-events: none;
+}
+.live-talk .caption-card { position: static; align-self: stretch; width: auto; max-width: none; animation: card-in .4s cubic-bezier(.2, .9, .3, 1) both; }
+.live-talk .caption-card > span { -webkit-line-clamp: 5; }
+.live-heard {
+  align-self: flex-start; max-width: 100%; margin: 0; padding: 10px 16px; border-radius: 20px;
+  background: #2c2c2e; color: #fff; font-size: 16px; line-height: 22px;
+  animation: bubble-in .32s cubic-bezier(.2, .9, .3, 1.15) both; transform-origin: 100% 0;
+  transition: opacity .3s ease;
+}
+.live-heard.is-answered { opacity: .5; }
+
+/* Custom coach: the photo shimmers inside the ring while it's sculpted, then the figure arrives. */
+.sculpt-shine {
+  position: absolute; inset: 14px; z-index: 2; border-radius: 50%; pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.6) 48%, rgba(255, 214, 190, 0.35) 54%, transparent 70%) 0 0 / 260% 100% no-repeat;
+  animation: shine 1.7s cubic-bezier(.45, 0, .55, 1) infinite;
+}
+@keyframes shine { from { background-position: 120% 0; } to { background-position: -20% 0; } }
+@property --sculpt { syntax: '<percentage>'; inherits: true; initial-value: 8%; }
+.sculpt-ring { transition: --sculpt .4s linear; }
+.sculpt-ring img { animation: sculpt-breathe 2.4s ease-in-out infinite alternate; }
+@keyframes sculpt-breathe { to { scale: 1.03; filter: saturate(.75) contrast(1.05); } }
+.sheet-create[data-step="sculpting"] .step-sculpting > * { animation: rise .45s cubic-bezier(.2, .9, .3, 1) both; }
+.sheet-create[data-step="sculpting"] .step-sculpting > :nth-child(2) { animation-delay: .08s; }
+.sheet-create[data-step="sculpting"] .step-sculpting > :nth-child(3) { animation-delay: .14s; }
+.reveal-stage::before {
+  content: ""; position: absolute; left: 50%; top: 52%; width: 120%; aspect-ratio: 1; translate: -50% -50%;
+  background: radial-gradient(circle, rgba(255, 90, 31, 0.22), rgba(255, 154, 61, 0.08) 45%, transparent 68%);
+  pointer-events: none; opacity: 0;
+}
+.sheet-create[data-step="reveal"] .reveal-stage::before { animation: reveal-glow 1.6s ease-out both; }
+@keyframes reveal-glow { 0% { opacity: 0; scale: .6; } 35% { opacity: 1; } 100% { opacity: .55; scale: 1; } }
+.sheet-create[data-step="reveal"] .reveal-stage { animation: reveal-pop .65s cubic-bezier(.25, .8, .35, 1) both; transform-origin: 50% 100%; }
+@keyframes reveal-pop { 0% { opacity: 0; translate: 0 24px; scale: .6; } 45% { opacity: 1; translate: 0 -3px; scale: 1.04; } 72% { translate: 0 1px; scale: .99; } 100% { translate: 0 0; scale: 1; } }
+.sheet-create[data-step="reveal"] #reveal-title { animation: rise .45s cubic-bezier(.2, .9, .3, 1) .15s both; }
+.sheet-create[data-step="reveal"] #reveal-line { animation: bubble-in .3s cubic-bezier(.2, .9, .3, 1.15) .35s both; transform-origin: 50% 0; }
+.sheet-create[data-step="reveal"] .step-reveal .sheet-actions { animation: rise .5s cubic-bezier(.2, .9, .3, 1) .7s both; }
+.step-reveal .speech-bubble.static { display: inline-flex; text-align: left; }
+.photo-thumb img:not([hidden]) { animation: fade-in .3s ease both; }
+
+/* Finish: confetti stays in the hero, stats arrive one by one. */
+.finish-hero { position: relative; }
+.confetti { position: absolute; inset: 0 0 30% 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.confetti i {
+  position: absolute; top: -16px; left: var(--x); width: 7px; height: 12px; border-radius: 2px; background: var(--c);
+  animation: confetti var(--t, 2.6s) cubic-bezier(.25, .6, .4, 1) var(--d, 0s) both;
+}
+.confetti i:nth-child(3n) { width: 9px; height: 9px; border-radius: 50%; }
+@keyframes confetti {
+  from { translate: 0 0; rotate: 0deg; opacity: 1; }
+  80% { opacity: 1; }
+  to { translate: var(--dx, 0px) var(--fall, 420px); rotate: var(--r, 540deg); opacity: 0; }
+}
+.finish-hero .figure-ground, .finish-hero h1, .finish-hero p { position: relative; z-index: 1; }
+.app[data-mode="finish"] .finish-hero .figure-ground { animation: reveal-pop .65s cubic-bezier(.25, .8, .35, 1) both; transform-origin: 50% 100%; }
+.app[data-mode="finish"] .finish-hero h1 { animation: rise .5s cubic-bezier(.2, .9, .3, 1) .2s both; }
+.app[data-mode="finish"] .finish-hero p { animation: rise .5s cubic-bezier(.2, .9, .3, 1) .3s both; }
+.app[data-mode="finish"] .stat-grid > div { animation: rise .45s cubic-bezier(.2, .9, .3, 1) both; animation-delay: calc(.45s + var(--i, 0) * .07s); }
+.finish-line:not([hidden]) { animation: rise .45s cubic-bezier(.2, .9, .3, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .app[data-voice="speaking"] #voice-glow, .app[data-speaking] #voice-glow { height: 220px; }
+  .w { opacity: 1; }
+  .figure-clip { display: none; }
+  .figure-ground.has-clip > .cutout { opacity: 1 !important; }
+  .confetti { display: none; }
 }

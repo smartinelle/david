@@ -94,6 +94,17 @@ export const VOICE_STYLES = [
     defaultSample: "Tell me how your legs feel right now and we'll adjust the loop together.",
     config: { padding_bonus: 0.0, temp: 0.7 },
   },
+  {
+    id: "gruff-bear",
+    label: "Gruff & Dry",
+    description: "Deep, gravelly, dry. Short sentences.",
+    voiceId: "0rkPepm3KkWfeQYs",
+    voiceName: "Fafnir",
+    accent: "DE",
+    defaultSample: "Less talking. More running.",
+    // A German catalogue voice: English rewrite rules keep numbers in English.
+    config: { padding_bonus: -0.2, temp: 0.6, rewrite_rules: "en" },
+  },
 ];
 
 const COACH_VOICE_MAP = {
@@ -276,7 +287,11 @@ async function requestSpeech({ text, voiceId, style, coach, outputFormat, signal
         model_name: "default",
         output_format: format,
         only_audio: true,
-        ...(withConfig ? { json_config: resolved.config } : {}),
+        // The bare retry still keeps the language rules: without them a German
+        // voice reads digits in German.
+        ...(withConfig
+          ? { json_config: resolved.config }
+          : resolved.config?.rewrite_rules ? { json_config: { rewrite_rules: resolved.config.rewrite_rules } } : {}),
       }),
     });
   const drop = (res) => res.body?.cancel().catch(() => {});
