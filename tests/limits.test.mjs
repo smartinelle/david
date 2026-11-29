@@ -33,3 +33,28 @@ test("voice requests are capped per athlete, not per Wi-Fi", () => {
   assert.ok(other.ok, "another athlete on the same IP is unaffected");
   for (const slot of [...held, other]) slot.release();
 });
+
+test("custom coach form mistakes never use up the sculpt limit", async (t) => {
+  const { createHash, randomBytes } = await import("node:crypto");
+  const { athleteId } = await import("../server/workouts.mjs");
+  const { default: customCoach } = await import("../api/custom-coach.js");
+  const code = randomBytes(16).toString("hex");
+  const previous = process.env.BETA_CODE_HASHES;
+  process.env.BETA_CODE_HASHES = createHash("sha256").update(code).digest("hex");
+  t.after(() => { if (previous === undefined) delete process.env.BETA_CODE_HASHES; else process.env.BETA_CODE_HASHES = previous; });
+  const call = async (body) => {
+    const out = { headers: {}, statusCode: 0, body: null,
+      setHeader(k, v) { this.headers[k] = v; }, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
+    await customCoach({ method: "POST", body, headers: { host: "david.example", origin: "https://david.example",
+      cookie: "__Host-david=" + code, "content-type": "application/json" } }, out);
+    return out;
+  };
+  for (let i = 0; i < 8; i++) {
+    const r = await call({ requestId: randomUUID(), name: "", vibe: "Calm" });
+    assert.equal(r.statusCode, 400);
+    assert.match(r.body.error, /name/);
+  }
+  const slot = enforceLimit(athleteRequest(athleteId(code)), res(), "customCoach");
+  assert.ok(slot.ok, "the athlete can still sculpt after fixing the form");
+  slot.release();
+});
