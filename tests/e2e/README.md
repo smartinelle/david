@@ -1,4 +1,3 @@
-=======
 # Browser end-to-end checks
 
 `app.e2e.mjs` drives the real app in headless Chromium (Playwright) against running servers. It is not part of `node --test tests/*.mjs`; run it on purpose before a demo or after a merge. Anything not configured is skipped, never failed.
@@ -87,3 +86,4 @@ The dev server needs a real speech key in `.env`. The full run takes about six m
 - `VOICE_E2E_ONLY=<regex>` runs only matching tests, for example `live loop`, `recorder`, `drop`.
 - `VOICE_E2E_TURNS=<n>` sets the number of live turns (default 6).
 
+The last line, `VOICE_E2E_REPORT [...]`, is a JSON summary of turns and latencies.
