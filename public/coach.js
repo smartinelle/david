@@ -1049,6 +1049,14 @@
   $("profile-btn").onclick = openProfile;
   $("close-profile").onclick = () => profileSheet.close();
   $("profile-change-coach").onclick = openPicker;
+  // Start over with the same coach (the next runner, or a clean demo).
+  $("profile-new-chat").onclick = () => {
+    stopAllVoice();
+    clearReaction();
+    $("sheet-profile").close();
+    freshChat();
+    window.davidVoice?.setCoach?.(currentCoach().id);
+  };
   $("profile-create-coach").onclick = () => openCreate();
 
   const spokenReplies = $("spoken-replies");
