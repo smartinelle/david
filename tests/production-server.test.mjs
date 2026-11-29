@@ -43,8 +43,22 @@ test("standalone beta server signs in and saves a chart-only workout", {
   });
   assert.equal(login.status, 303);
   const setCookie = login.headers.get("set-cookie");
-  assert.match(setCookie, /; Secure; HttpOnly; SameSite=Strict;/);
+  assert.match(setCookie, /; Secure; HttpOnly; SameSite=Lax;/);
   const headers = { origin, cookie: setCookie.split(";")[0] };
+  // A signed-in runner following a link from elsewhere goes straight to the app.
+  const fromLink = await request("/api/access", { headers: { cookie: headers.cookie, "sec-fetch-site": "cross-site" } });
+  assert.equal(fromLink.status, 303);
+  assert.equal(fromLink.headers.get("location"), "/coach.html");
+  // A form post from another site never signs in, even with a valid code.
+  const forged = await request("/api/access", {
+    method: "POST",
+    headers: { origin: "https://other.example", "sec-fetch-site": "cross-site" },
+    body: new URLSearchParams({ code }),
+  });
+  assert.equal(forged.status, 403);
+  assert.equal(forged.headers.get("set-cookie"), null);
+  // A signed-in cookie can't read data for a cross-site page.
+  assert.equal((await request("/api/workout", { headers: { cookie: headers.cookie, "sec-fetch-site": "cross-site" } })).status, 403);
   const app = await request("/coach.html", { headers });
   assert.equal(app.status, 200);
   assert.match(await app.text(), /workout-worlds\.js/);
