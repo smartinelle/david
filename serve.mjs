@@ -34,7 +34,7 @@ app.all("/api/access",
   access,
 );
 app.all("/api/coaches", coaches);
-app.all(["/api/coaches/custom", "/api/custom-coach"], express.json({ limit: 250_000, inflate: false }), customCoach);
+app.all(["/api/coaches/custom", "/api/custom-coach"], express.json({ limit: 8_000_000, inflate: false }), customCoach);
 app.all("/api/telemetry", telemetry);
 app.all("/api/tts", express.json({ limit: 50_000, inflate: false }), tts);
 app.all("/api/turn", express.json({ limit: 4_100_000, inflate: false }), turn);

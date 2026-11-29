@@ -26,8 +26,7 @@ export default async function workout(req, res) {
       return res.status(415).end();
     const check = validatePlainJsonBody(req, 100000);
     if (!check.ok) return res.status(check.status).json({ error: check.error });
-    await changeWorkout(athlete, check.body);
-    return res.json({ saved: true });
+    return res.json(await changeWorkout(athlete, check.body));
   } catch (err) {
     return res
       .status(err.status || 503)
