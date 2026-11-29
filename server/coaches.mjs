@@ -370,7 +370,7 @@ async function sculptCoach(athlete, id, { name, vibe, appearance, voiceStyle, ph
     cue,
     hue: pickHue(name, vibe),
     accent: "#EA4B0A",
-    personaPrompt: `You are ${name}, a custom running coach. Coaching vibe: ${vibe}. Speak concisely and naturally in 1–3 sentences suitable for voice coaching during a run.`,
+    personaPrompt: `You are ${name}, a custom running coach. Coaching vibe: ${vibe}. Stay unmistakably in this voice, tone, and cadence on every single turn — never drift into generic assistant phrasing. Speak in 1–2 punchy, natural spoken sentences made for an earbud during a run.`,
     voiceStyle: voice.styleId,
     gradiumVoiceId: voice.voiceId,
     face: "/api/coaches?portrait=" + id,

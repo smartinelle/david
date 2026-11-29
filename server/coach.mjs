@@ -137,18 +137,46 @@ export function liveReadings(snapshot, workout, now = Date.now()) {
 
 // Direct readouts use the same fresh samples as the coaching prompt. Broader
 // questions (trends, effort, advice) still go through the selected coach.
-export function quickReadout(text, live) {
+export function quickReadout(text, live, coach = null) {
   if (typeof text !== "string") return null;
   const question = text.toLowerCase().replace(/[’']/g, "").replace(/[?.,!]/g, "").trim();
-  const match = /^(?:(?:hey (?:coach|david) )?(?:(?:what(?:s| is| are)|tell me|read(?: out)?|can you (?:tell me|read(?: out)?)) )?(?:my |the )?(?:current |live )?)(heart rate|hr|speed|pace)(?: and (?:my )?(heart rate|hr|speed|pace))?(?: (?:right now|now|please))?$/.exec(question);
+  const enMatch = /^(?:(?:hey (?:coach|david) )?(?:(?:what(?:s| is| are)|tell me|read(?: out)?|can you (?:tell me|read(?: out)?)) )?(?:my |the )?(?:current |live )?)(heart rate|hr|speed|pace)(?: and (?:my )?(heart rate|hr|speed|pace))?(?: (?:right now|now|please))?$/.exec(question);
+  const deMatch = !enMatch && coach
+    ? /^(?:(?:hey (?:coach|david) )?(?:(?:wie|was) ist |sag mir |nenne? )?(?:mein(?:e)? |der |das )?(?:aktuelle[rs]? )?)(puls|herzfrequenz|tempo|pace|geschwindigkeit)(?: und (?:mein(?:e)? )?(puls|herzfrequenz|tempo|pace|geschwindigkeit))?(?: (?:gerade|jetzt|bitte))?$/.exec(question)
+    : null;
+  const match = enMatch || deMatch;
   if (!match) return null;
-  const {heartRateBpm, speedKmh, paceSecondsPerKm} = live;
-  const values = {
-    hr: heartRateBpm === null ? "I don’t have a fresh heart-rate reading." : "Your heart rate is " + heartRateBpm + " beats per minute.",
-    speed: speedKmh === null ? "I don’t have a fresh GPS speed." : "Your speed is " + speedKmh.toFixed(1) + " kilometres per hour.",
-    pace: paceSecondsPerKm === null ? "I don’t have a current moving pace." : "Your pace is " + Math.floor(paceSecondsPerKm / 60) + " minutes " + paceSecondsPerKm % 60 + " seconds per kilometre.",
+  const { heartRateBpm, speedKmh, paceSecondsPerKm } = live;
+  const keys = [...new Set(match.slice(1).filter(Boolean).map((k) =>
+    k === "heart rate" || k === "puls" || k === "herzfrequenz" ? "hr"
+      : k === "geschwindigkeit" ? "speed"
+        : k === "tempo" ? "pace"
+          : k))];
+  if (!coach) {
+    const values = {
+      hr: heartRateBpm === null ? "I don’t have a fresh heart-rate reading." : "Your heart rate is " + heartRateBpm + " beats per minute.",
+      speed: speedKmh === null ? "I don’t have a fresh GPS speed." : "Your speed is " + speedKmh.toFixed(1) + " kilometres per hour.",
+      pace: paceSecondsPerKm === null ? "I don’t have a current moving pace." : "Your pace is " + Math.floor(paceSecondsPerKm / 60) + " minutes " + paceSecondsPerKm % 60 + " seconds per kilometre.",
+    };
+    return keys.map((k) => values[k]).join(" ");
+  }
+  const de = Boolean(deMatch);
+  const tag = {
+    gavid: de ? " Dranbleiben." : " Stay locked in.",
+    nia: de ? " Starkes Tempo!" : " Keep that rhythm!",
+    luca: de ? " Schön locker bleiben." : " Stay relaxed.",
+    mei: "",
+  }[coach.id] ?? "";
+  const values = de ? {
+    hr: heartRateBpm === null ? "Noch kein Puls-Signal vom Gurt." : `Dein Puls liegt bei ${heartRateBpm}.${tag}`,
+    speed: speedKmh === null ? "Drinnen kein GPS-Tempo — lauf nach Gefühl." : `Du läufst ${speedKmh.toFixed(1)} km/h.${tag}`,
+    pace: paceSecondsPerKm === null ? "Drinnen kein GPS-Tempo — lauf nach Gefühl." : `Deine Pace ist ${Math.floor(paceSecondsPerKm / 60)}:${String(paceSecondsPerKm % 60).padStart(2, "0")} pro Kilometer.${tag}`,
+  } : {
+    hr: heartRateBpm === null ? "No heart-rate belt signal yet." : `Heart rate is ${heartRateBpm} bpm.${tag}`,
+    speed: speedKmh === null ? "No GPS speed indoors — go by feel." : `Speed is ${speedKmh.toFixed(1)} km/h.${tag}`,
+    pace: paceSecondsPerKm === null ? "No GPS pace indoors — go by feel." : `Pace is ${Math.floor(paceSecondsPerKm / 60)}:${String(paceSecondsPerKm % 60).padStart(2, "0")} per km.${tag}`,
   };
-  return [...new Set(match.slice(1).filter(Boolean).map(k => k === "heart rate" ? "hr" : k))].map(k => values[k]).join(" ");
+  return keys.map((k) => values[k]).join(" ");
 }
 
 // Keep a spoken reply under the cap, ending on a sentence where possible.
@@ -164,11 +192,11 @@ export function capReply(text, max = MAX_REPLY_CHARS) {
 
 // When no chart is attached, drop sentences that point at one, so the runner
 // is never told to look at a graph that isn't there.
-export function withoutChartClaims(reply) {
+export function withoutChartClaims(reply, isGerman = false) {
   const sentences = reply.match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [reply];
   const kept = sentences.filter(s => !(/(?:chart|graph|graf|plot|visual|diagramm?|grafik|kurve|übersicht|bild|darstellung|auswertung)/i.test(s)
     && /(?:here|show|showing|shown|display|displaying|pull(?:ed|ing)? up|see|look|below|above|screen|hier|zeig|anzeig|sieh|unten|oben|bildschirm|erstellt|angepasst)/i.test(s)));
-  return kept.join("").trim() || "I don’t have recorded data for that graph yet.";
+  return kept.join("").trim() || (isGerman ? "Dafür habe ich noch keine aufgezeichneten Daten." : "I don’t have recorded data for that graph yet.");
 }
 
 // Every answer leaves the server in one shape, including readouts, scene
@@ -249,8 +277,15 @@ export async function coachTurn(input, athlete) {
 
   const w = state.workout;
   const planChart = planTimeline(state.plan);
+  const rawLive = liveReadings(input.live, w);
+  const liveContext = {
+    ...(rawLive.heartRateBpm !== null ? { heartRateBpm: rawLive.heartRateBpm } : {}),
+    ...(rawLive.speedKmh !== null ? { speedKmh: rawLive.speedKmh } : {}),
+    ...(rawLive.paceSecondsPerKm !== null ? { paceSecondsPerKm: rawLive.paceSecondsPerKm } : {}),
+    ...(w?.status === "active" && rawLive.speedKmh === null && (w.distanceM || 0) < 10 ? { stationaryOrIndoors: true } : {}),
+  };
   const context = {
-    live: liveReadings(input.live, w),
+    live: liveContext,
     scenes: sceneTitles,
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
     lastStartOffer,
@@ -294,7 +329,7 @@ export async function coachTurn(input, athlete) {
   const readout = requestedScene === "shuffle" ? (openWorkout ? "Here’s a different scene." : "I’ll surprise you when you start.")
     : requestedScene === plainScene ? "I’ll show the standard workout chart."
     : requestedScene ? (openWorkout ? "Here’s " : "Your next workout gets ") + sceneTitles[requestedScene]
-    : quickReadout(text, context.live);
+    : quickReadout(text, rawLive, coach);
   if (readout) {
     answer.reply = readout;
     // A readout doesn't answer a start offer, so "start" still works after it.
@@ -305,13 +340,14 @@ export async function coachTurn(input, athlete) {
     throw new CoachError(503, "Coaching is unavailable right now.");
   }
 
+  const coachUnavailable = `${coach.name} couldn't answer that. Try again.`;
   const override = process.env.GEMINI_COACH_MODEL || "";
   const model = MODEL_NAME_RE.test(override)
     ? override
     : "gemini-3.1-flash-lite";
   const instructions =
     coach.personaPrompt +
-    " ALWAYS reply in the exact same language as the athlete’s LATEST message (English for English, German for German — never stay in an earlier turn’s language if the athlete switched languages). Keep replies to one to three sentences, at most " + MAX_REPLY_CHARS + " characters. Use only measured facts supplied here. Only mention sensor availability when asked about the measurement. For a question about current heart rate, speed or pace, read the requested live value aloud with units. A belt can report heart rate before recording starts. If a live value is null, say it is unavailable. Never substitute an average or a historical sample for it. Speeds are in kilometres per hour with one decimal. There is no training history beyond the recorded workouts supplied here. Unknown or missing data must stay unknown, never assume a baseline, route or elevation. No route search results or elevation are supplied; for navigation direct the athlete to pick a destination on the map. Offer a timed plan ONLY when the athlete explicitly asks to plan, build, or revise a workout session — for general advice, warm-up tips, or motivation questions keep planMinutes 0, planSteps [], planGroups [], and visual.needed false. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. While workout.status is active or paused, NEVER ask if they want to start a workout and keep workoutIntent none. If the message is an incomplete or garbled voice fragment with no clear request, briefly ask the athlete to repeat themselves in one short sentence without volunteering heart rate, speed, or plans, with visual.needed false, planMinutes 0, and workoutIntent none. For voice faithfully transcribe the words. Use session_plan ONLY when revising/creating a requested timed plan or when the athlete explicitly asks to view their session plan. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling (in English or German, e.g. changing colour or title) set visual.needed true and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. chartsWithData says which graphs have recorded data; if the requested one has none, say it hasn’t been recorded yet. Never say in your reply that a chart, graph or image is shown, displayed or below; the app adds a graph beside your reply only when there is data for it. When the athlete asks (in German or English) for a custom, fun, themed, or live visual graph (such as a Döner-Graph, pizza slices, calories, push-ups, or any visualization outside the 3 standard recorded metrics), ALWAYS set visual.needed true, visual.metric 'custom', visual.title to a short title in the athlete’s language, and visual.prompt to a crisp English F13 Espresso chart spec with axis labels in the athlete’s language, no title inside the SVG, and ONLY real supplied measured workout durations/values (never invent a 25-minute axis for a short workout). Only set visual.needed true when the athlete asks (in any language) for a chart/graph/visual or asks about a trend, splits, weekly distance, or session plan, and set its time window from the question. Athlete data: " +
+    " ALWAYS reply in the exact same language as the athlete’s LATEST message (English for English, German for German — never stay in an earlier turn’s language if the athlete switched languages). Keep replies to one or two punchy spoken sentences, at most " + MAX_REPLY_CHARS + " characters. Use only measured facts supplied here. NEVER volunteer missing sensors, NEVER sound like a sensor log, and NEVER say 'currently unavailable' or 'my records show'. For a question about current heart rate, speed or pace, read the requested live value aloud with units (a belt can report heart rate before recording starts). If asked for pace or speed while stationaryOrIndoors is true or speed is absent, answer naturally like a human coach (e.g. 'No GPS pace indoors — go by feel' or 'Drinnen kein GPS-Tempo — lauf nach Gefühl'). Never substitute an average or historical sample for a live reading. Speeds are in km/h with one decimal. Unknown or missing data stays unknown — never invent a baseline, route, or elevation. No route search results are supplied; for navigation direct the athlete to pick a destination on the map. Offer a timed plan ONLY when the athlete explicitly asks to plan, build, or revise a workout session — for general advice, warm-up tips, or motivation questions keep planMinutes 0, planSteps [], planGroups [], and visual.needed false. You can start workout recording. When settling a plan ask when to begin, inviting the athlete to say start. Start immediately only on their explicit instruction or confirmation of your last start offer. Use the discussed sport, otherwise the selected sport. For an open workout report its actual status. While workout.status is active or paused, NEVER ask if they want to start a workout and keep workoutIntent none. If the message is an incomplete or garbled voice fragment with no clear request, briefly ask the athlete to repeat themselves in one short sentence without volunteering heart rate, speed, or plans, with visual.needed false, planMinutes 0, and workoutIntent none. For voice faithfully transcribe the words. Use session_plan ONLY when revising/creating a requested timed plan or when the athlete explicitly asks to view their session plan. For a request to change the workout image, set sceneRequest. Use a catalog scene or shuffle. For a scene-only request keep visual.needed false and planMinutes zero. For chart restyling (in English or German, e.g. changing colour or title) set visual.needed true and use the referenced savedCharts id. Its data is a historical snapshot. When asked which graphs are saved, list their titles. chartsWithData says which graphs have recorded data; if the requested one has none, say it hasn’t been recorded yet. Never say in your reply that a chart, graph or image is shown, displayed or below; the app adds a graph beside your reply only when there is data for it. When the athlete asks (in German or English) for a custom, fun, themed, or live visual graph (such as a Döner-Graph, pizza slices, calories, push-ups, or any visualization outside the 3 standard recorded metrics), ALWAYS set visual.needed true, visual.metric 'custom', visual.title to a short title in the athlete’s language, and visual.prompt to a crisp English F13 Espresso chart spec with axis labels in the athlete’s language, no title inside the SVG, and ONLY real supplied measured workout durations/values (never invent a 25-minute axis for a short workout). Only set visual.needed true when the athlete asks (in any language) for a chart/graph/visual or asks about a trend, splits, weekly distance, or session plan, and set its time window from the question. Stay unmistakably in character as " + coach.name + " (" + coach.personaPrompt + ") in 1–2 punchy spoken sentences made for an earbud while running. Athlete data: " +
     JSON.stringify(context);
 
   let response;
@@ -353,13 +389,13 @@ export async function coachTurn(input, athlete) {
       },
     );
   } catch {
-    throw new CoachError(502, UNAVAILABLE);
+    throw new CoachError(502, coachUnavailable);
   }
 
   if (!response.ok) {
     throw response.status === 429
-      ? new CoachError(429, "David needs a moment. Try again shortly.")
-      : new CoachError(502, UNAVAILABLE);
+      ? new CoachError(429, `${coach.name} needs a moment. Try again shortly.`)
+      : new CoachError(502, coachUnavailable);
   }
 
   let turn;
@@ -371,7 +407,7 @@ export async function coachTurn(input, athlete) {
       .join("");
     turn = JSON.parse(raw);
   } catch {
-    throw new CoachError(502, UNAVAILABLE);
+    throw new CoachError(502, coachUnavailable);
   }
 
   if (
@@ -379,7 +415,7 @@ export async function coachTurn(input, athlete) {
     !turn.reply.trim() ||
     typeof turn.transcript !== "string"
   ) {
-    throw new CoachError(502, UNAVAILABLE);
+    throw new CoachError(502, coachUnavailable);
   }
 
   const rawVisual = turn.visual && typeof turn.visual === "object" ? turn.visual : {};
@@ -442,7 +478,7 @@ export async function coachTurn(input, athlete) {
       );
   }
   const reaction = VALID_REACTIONS.has(turn.reaction) ? turn.reaction : "none";
-  const reply = capReply(rawVisual.needed && !chart ? withoutChartClaims(turn.reply) : turn.reply);
+  const reply = capReply(rawVisual.needed && !chart ? withoutChartClaims(turn.reply, isGermanAsk) : turn.reply);
 
   Object.assign(answer, {
     reply,

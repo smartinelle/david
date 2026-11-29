@@ -209,7 +209,7 @@ function ttsError(message, status) {
 // runners at once all hear their replies, a little later instead of never.
 const UPSTREAM_SLOTS = Math.max(1, Number(process.env.TTS_UPSTREAM_SLOTS) || 2);
 const SLOT_WAIT_MS = 8000;
-const BUSY = "David's voice is busy. The reply is in the chat.";
+const BUSY = "Your coach's voice is busy. The reply is in the chat.";
 let slotsInUse = 0;
 const slotQueue = [];
 
@@ -278,9 +278,9 @@ async function requestSpeech({ text, voiceId, style, coach, outputFormat, signal
   const isGerman = /[äöüß]|\b(ich|du|wir|und|der|die|das|ein|eine|nicht|ist|bist|dein|deine|lauf|laufen|puls|tempo|weiter|jetzt|hier|heute|bitte|danke|hallo|auf|mit|für)\b/i.test(cleanText);
   const jsonConfig = (withConfig) => {
     const base = { ...(resolved.config || {}) };
-    if (isGerman && base.rewrite_rules === "en") delete base.rewrite_rules;
+    if (isGerman) base.rewrite_rules = "de";
     if (withConfig) return Object.keys(base).length ? { json_config: base } : {};
-    return base.rewrite_rules ? { json_config: { rewrite_rules: base.rewrite_rules } } : {};
+    return !isGerman && base.rewrite_rules ? { json_config: { rewrite_rules: base.rewrite_rules } } : {};
   };
   let usedConfig = true;
   const send = (withConfig) => {

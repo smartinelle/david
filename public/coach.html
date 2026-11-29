@@ -6,12 +6,13 @@
     <meta name="theme-color" content="#FFFFFF" />
     <meta name="color-scheme" content="light" />
     <title>David</title>
-    <link rel="stylesheet" href="coach.css?v=20261129i" />
+    <link rel="stylesheet" href="coach.css?v=20261129j" />
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <symbol id="i-person" viewBox="0 0 20 20"><circle cx="10" cy="6.75" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M4.25 16.25c.6-2.8 2.9-4.5 5.75-4.5s5.15 1.7 5.75 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
       <symbol id="i-home" viewBox="0 0 20 20"><path d="M3.5 9.25 10 4l6.5 5.25M5.5 8.5v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-compose" viewBox="0 0 20 20"><path d="M11 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16h9a1.5 1.5 0 0 0 1.5-1.5V9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.2 3.3a1.4 1.4 0 0 1 2 2l-6.4 6.4-2.5.6.6-2.5 6.3-6.5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-chevron-down" viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-chevron-right" viewBox="0 0 12 12"><path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
       <symbol id="i-heart" viewBox="0 0 18 18"><path d="M9 15.25S2.5 11.15 2.5 6.45C2.5 4.45 4.05 2.9 6 2.9c1.22 0 2.28.62 3 1.55.72-.93 1.78-1.55 3-1.55 1.95 0 3.5 1.55 3.5 3.55 0 4.7-6.5 8.8-6.5 8.8Z" fill="currentColor"/></symbol>
@@ -45,20 +46,22 @@
             <button type="button" class="nav-profile" id="profile-btn" aria-haspopup="dialog" aria-label="Profile and settings">
               <svg aria-hidden="true"><use href="#i-person"/></svg>
             </button>
-            <button type="button" class="nav-profile nav-home" id="home-btn" aria-label="Home">
-              <svg aria-hidden="true"><use href="#i-home"/></svg>
-            </button>
           </div>
           <button type="button" class="nav-coach" id="coach-switch" aria-haspopup="dialog" aria-label="Change coach">
             <span class="face face-24"><img id="nav-face" src="assets/coaches/david-avatar.png" alt="" /></span>
             <span id="nav-name">David</span>
             <svg class="nav-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>
           </button>
-          <span class="hr-chip" id="hr-chip" hidden>
-            <svg aria-hidden="true"><use href="#i-heart"/></svg>
-            <strong class="tabular" id="bpm"></strong>
-            <span class="sr">beats per minute</span>
-          </span>
+          <div class="nav-right">
+            <span class="hr-chip" id="hr-chip" hidden>
+              <svg aria-hidden="true"><use href="#i-heart"/></svg>
+              <strong class="tabular" id="bpm"></strong>
+              <span class="sr">beats per minute</span>
+            </span>
+            <button type="button" class="nav-profile nav-home" id="home-btn" aria-label="New chat">
+              <svg aria-hidden="true"><use href="#i-compose"/></svg>
+            </button>
+          </div>
         </header>
 
         <button type="button" class="workout-banner" id="workout-banner" hidden>
@@ -113,6 +116,7 @@
           </button>
           <div class="live-top-center">
             <span class="live-elapsed tabular" id="live-elapsed">00:00</span>
+            <span class="live-paused-pill" id="live-paused-pill" hidden>Paused</span>
             <span class="live-phase" id="live-phase"></span>
           </div>
           <button type="button" class="round-btn dark" id="live-map" aria-label="Open map">
@@ -158,7 +162,7 @@
           <div class="capsule" role="group" aria-label="Workout controls">
             <span class="capsule-state" id="live-state" role="status">Tap mic to talk</span>
             <button type="button" class="round-btn dark" id="live-voice" aria-label="Talk to your coach" aria-pressed="false">
-              <svg aria-hidden="true"><use href="#i-mic"/></svg>
+              <svg aria-hidden="true"><use href="#i-mic-off"/></svg>
             </button>
             <button type="button" class="round-btn dark" id="live-mute" aria-label="Mute coach" aria-pressed="false">
               <svg aria-hidden="true"><use href="#i-speaker"/></svg>
@@ -205,7 +209,6 @@
           <svg aria-hidden="true"><use href="#i-close"/></svg>
         </button>
         <h2 id="map-title" tabindex="-1" autofocus class="map-title">Your run</h2>
-        <button type="button" class="map-pill float" id="open-map" hidden>Plan a route</button>
       </header>
     </dialog>
 
@@ -221,12 +224,13 @@
         <h3 id="picker-name">David</h3>
         <p id="picker-role"></p>
         <button type="button" class="speech-bubble" id="picker-bubble" aria-label="Hear this coach">
+          <svg class="bubble-speaker" aria-hidden="true"><use href="#i-speaker"/></svg>
           <span id="picker-line"></span>
           <span class="bubble-wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         </button>
         <span class="sr" id="picker-preview-status" role="status"></span>
       </div>
-      <div class="dots" id="picker-dots" aria-hidden="true"></div>
+      <div class="dots" id="picker-dots" role="tablist" aria-label="Choose a coach"></div>
       <div class="sheet-actions">
         <button type="button" class="btn-primary" id="picker-choose">Coach with David</button>
         <button type="button" class="btn-text" id="open-create"><svg aria-hidden="true"><use href="#i-camera"/></svg>Create your own</button>
@@ -260,18 +264,27 @@
           <h2>Your coach</h2>
           <button type="button" class="close-btn" id="close-create-2" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
         </header>
-        <button type="button" class="photo-thumb" id="photo-thumb" aria-label="Retake photo">
-          <img id="photo-preview" alt="" hidden />
-          <svg aria-hidden="true"><use href="#i-camera"/></svg>
-        </button>
+        <div class="photo-picker">
+          <button type="button" class="photo-thumb" id="photo-thumb" aria-label="Add photo">
+            <img id="photo-preview" alt="" hidden />
+            <svg aria-hidden="true"><use href="#i-camera"/></svg>
+          </button>
+          <span class="photo-caption" id="photo-caption">Add photo</span>
+        </div>
         <label class="field">
           <span>Name</span>
           <input id="custom-name" name="name" type="text" required maxlength="40" autocomplete="off" placeholder="Bruno" />
         </label>
         <label class="field">
-          <span id="vibe-label">How should they talk?</span>
+          <span id="vibe-label">How should they talk? <em class="field-opt">Optional</em></span>
           <textarea id="custom-vibe" name="vibe" rows="3" maxlength="200" placeholder="Gruff Berlin bear. Short sentences. Zero excuses."></textarea>
         </label>
+        <div class="vibe-pills" id="vibe-pills" role="group" aria-label="Style ideas">
+          <button type="button" class="vibe-pill" data-vibe="Berliner Schnauze. Direkt, trocken, keine Ausreden.">Berliner Schnauze</button>
+          <button type="button" class="vibe-pill" data-vibe="Relentless drill sergeant. Short commands, high energy, zero excuses.">Drill sergeant</button>
+          <button type="button" class="vibe-pill" data-vibe="Laid-back trail guide. Calm, warm, conversational pace.">Chill trail</button>
+          <button type="button" class="vibe-pill" data-vibe="Analytical splits nerd. Crisp numbers, pacing discipline, calm precision.">Splits nerd</button>
+        </div>
         <p id="create-error" class="coach-error" role="alert"></p>
         <button type="submit" class="btn-primary" id="create-submit">Sculpt my coach</button>
       </form>
@@ -361,10 +374,6 @@
             <span class="row-copy"><strong>Voice replies</strong></span>
             <input type="checkbox" class="switch" id="spoken-replies" role="switch" checked />
           </label>
-          <label class="row">
-            <span class="row-copy"><strong>Proactive callouts</strong></span>
-            <input type="checkbox" class="switch" id="proactive-callouts" role="switch" checked />
-          </label>
         </div>
 
         <h3 class="group-title">Workouts</h3>
@@ -380,7 +389,7 @@
       </div>
       <h1 id="onboarding-title" tabindex="-1" autofocus>Meet David.</h1>
       <p class="onboarding-lede" id="onboarding-lede">He talks you through every run. Connect what you wear so he can hear your heart.</p>
-      <div class="group">
+      <div class="group" id="onboarding-sources">
         <button type="button" class="row" id="onboarding-monitor">
           <span class="row-lead tile tile-ink"><svg aria-hidden="true"><use href="#i-watch"/></svg></span>
           <span class="row-copy"><strong id="onboarding-monitor-name">Heart-rate monitor</strong></span>
@@ -411,13 +420,13 @@
       <span class="demo-mic"><svg><use href="#i-mic"/></svg></span>
     </template>
 
-    <script src="api.js?v=20261129i"></script>
-    <script src="voice.js?v=20261129i"></script>
-    <script src="workout.js?v=20261129i"></script>
-    <script src="track-map.js?v=20261129i"></script>
-    <script src="session-timeline.js?v=20261129i"></script>
-    <script src="workout-worlds.js?v=20261129i"></script>
-    <script src="demo.js?v=20261129i"></script>
-    <script src="coach.js?v=20261129i"></script>
+    <script src="api.js?v=20261129j"></script>
+    <script src="voice.js?v=20261129j"></script>
+    <script src="workout.js?v=20261129j"></script>
+    <script src="track-map.js?v=20261129j"></script>
+    <script src="session-timeline.js?v=20261129j"></script>
+    <script src="workout-worlds.js?v=20261129j"></script>
+    <script src="demo.js?v=20261129j"></script>
+    <script src="coach.js?v=20261129j"></script>
   </body>
 </html>

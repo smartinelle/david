@@ -118,7 +118,7 @@
 
   // Roster order for the picker: Nia, David, Gavid, Luca, Mei, then custom coaches.
   const PRESET_ORDER = ["nia", "david", "gavid", "luca", "mei"];
-  const PREVIEW_CLIPS = new Set(["david", "nia", "luca", "mei"]);
+  const PREVIEW_CLIPS = new Set(["david", "nia", "gavid", "luca", "mei"]);
   const FALLBACK_COACHES = [
     { id: "nia", name: "Nia", role: "Your competitive friend", tagline: "Race you to the next lamppost. Loser picks the playlist.", cue: "Lace up—let’s build some rhythm today.", voiceStyle: "energetic-upbeat", voiceId: "NbpkqMVS3CJeq2j8", face: "assets/coaches/nia-face.png", figure: "assets/coaches/nia-figure.png", custom: false },
     { id: "david", name: "David", role: "The straight talker", tagline: "Drop your shoulders. Yep, both of them.", cue: "An easy run sounds good today.", voiceStyle: "warm-direct", voiceId: "POBHtemksfWQbng0", face: "assets/coaches/david-face.png", figure: "assets/coaches/david-figure.png", custom: false },
@@ -270,7 +270,6 @@
   let voiceState = "off";
   let sending = false;
   let muted = store.get("david-spoken-replies") === "off";
-  let proactive = store.get("david-proactive") !== "off";
   let chatGeneration = 0;
   let chatStartedAt = restoreChatStart();
   let workout = null;
@@ -334,7 +333,10 @@
     const words = String(text || "").trim();
     if (!words) return;
     chatHearing = true;
-    if (app.dataset.mode !== "chat" && workout) return;
+    if (app.dataset.mode !== "chat" && workout) {
+      syncControls();
+      return;
+    }
     hideGreeting();
     let draft = $("chat-heard");
     if (!draft) {
@@ -453,6 +455,7 @@
   function voiceWord() {
     const name = currentCoach().name;
     if (speaking() && voiceState !== "off") return name + " is speaking";
+    if (voiceState === "reply" && !liveAwaitingReply) return name + " is speaking";
     if (voiceState === "listen" && window.davidVoice?.micMuted) return "Mic muted";
     if (voiceState === "listen" && chatHearing) return "Hearing you…";
     return { connecting: "Connecting…", listen: "Listening", reply: name + " is thinking", speaking: name + " is speaking" }[voiceState] || "";
@@ -507,11 +510,21 @@
     $("voice-mute").querySelector("use")?.setAttribute("href", micIsMuted ? "#i-mic-off" : "#i-mic");
     $("live-voice").setAttribute("aria-pressed", String(live));
     $("live-voice").setAttribute("aria-label", live ? "Stop talking" : "Talk to your coach");
+    $("live-voice").querySelector("use")?.setAttribute("href", live ? "#i-mic" : "#i-mic-off");
     $("live-voice").disabled = sending && !live;
-    const paused = workout?.status === "paused";
-    // The capsule is narrow: one short word, never "<name> is speaking".
-    const shortWord = speaking() ? "Speaking" : { connecting: "Connecting…", listen: "Listening", reply: "Thinking" }[voiceState];
-    $("live-state").textContent = shortWord || (paused ? "Paused" : "Tap mic to talk");
+    const confirmingEnd = $("finish").classList.contains("is-confirm");
+    // The capsule is narrow: one short phrase, never "<name> is speaking".
+    const shortWord = speaking() || (voiceState === "reply" && !liveAwaitingReply)
+      ? "Speaking…"
+      : voiceState === "listen" && micIsMuted
+        ? "Mic muted"
+        : voiceState === "listen" && chatHearing
+          ? "Hearing you…"
+          : { connecting: "Connecting…", listen: "Listening", reply: "Thinking" }[voiceState];
+    $("live-state").textContent = confirmingEnd
+      ? (workout?.sport === "ride" ? "End ride?" : "End run?")
+      : (shortWord || "Tap mic to talk");
+    $("live-mute").hidden = Boolean(nativeVoice);
     $("live-mute").setAttribute("aria-pressed", String(muted));
     $("live-mute").setAttribute("aria-label", muted ? "Unmute coach" : "Mute coach");
     $("live-mute").querySelector("use").setAttribute("href", muted ? "#i-speaker-off" : "#i-speaker");
@@ -548,7 +561,7 @@
     $("home-start").disabled = false;
     renderHomeSub();
     app.dataset.home = "on";
-    playClip($("home-figure").parentElement, clipFor(currentCoach(), "welcome"));
+    stopClip($("home-figure").parentElement);
     renderVoiceFigure();
   }
 
@@ -621,6 +634,7 @@
     syncLiveThinking();
     lastCoachLine = { text, at: Date.now(), wordMs };
     renderLiveCaption();
+    syncControls();
   }
 
   function appendCoachLine(text, { cue = false, restoring = false, wordMs = 0 } = {}) {
@@ -756,7 +770,11 @@
     if (turn.reaction) playReaction(turn.reaction);
   }
 
+  const GERMAN_TEXT_RE = /[äöüßÄÖÜ]|\b(?:und|oder|nicht|dein|deine|deinen|deinem|puls|lauf|fahrt|kilometer|woche|heute|gestern|locker|minuten|tempo|strecke|jetzt|bitte|zeige|zeig|mach|grafik|karte|ziel|trainingsplan|belastung|aufgezeichnet)\b/i;
+  const isGermanText = (text) => typeof text === "string" && GERMAN_TEXT_RE.test(text);
+
   function appendCoachTurn(turn, restoring = false) {
+    const german = isGermanText(turn.reply) || isGermanText(turn.chart?.title) || isGermanText(turn.chart?.subtitle);
     for (const tool of Array.isArray(turn.tools) ? turn.tools.slice(0, 4) : []) {
       appendToolRow(tool || {})?.done(tool?.result);
     }
@@ -767,11 +785,11 @@
       const foot = document.createElement("div");
       foot.className = "card-foot";
       const label = document.createElement("span");
-      label.textContent = "Pick a destination on the map";
+      label.textContent = german ? "Ziel auf der Karte wählen" : "Pick a destination on the map";
       const action = document.createElement("button");
       action.type = "button";
       action.className = "card-action";
-      action.textContent = "Open map";
+      action.textContent = german ? "Karte öffnen" : "Open map";
       action.onclick = () => openMap();
       foot.append(label, action);
       card.append(foot);
@@ -788,7 +806,7 @@
       records.data.planChart = turn.chart?.metric === "session_plan" ? turn.chart : null;
     }
     if (turn.chart?.metric === "session_plan") latestPlanChart = turn.chart;
-    if (turn.chart) appendChartCard(turn.chart, restoring);
+    if (turn.chart) appendChartCard(turn.chart, restoring, { german });
     scrollThread(!restoring);
   }
 
@@ -839,8 +857,29 @@
     session_plan: "Planned effort",
     custom: "Coach visual",
   };
+  const CHART_SOURCES_DE = {
+    hr_comparison: "Aufgezeichneter Puls",
+    pace_trend: "Aufgezeichnetes Tempo",
+    weekly_distance: "Deine aufgezeichneten Trainings",
+    session_plan: "Geplante Belastung",
+    custom: "Coach-Grafik",
+  };
+  const GERMAN_TITLES = {
+    "session plan": "Trainingsplan",
+    "heart rate": "Puls",
+    "heart rate comparison": "Puls",
+    "weekly distance": "Wochendistanz",
+    "your workout": "Dein Training",
+  };
+  function localizeChartTitle(rawTitle, plan, german) {
+    const fallback = plan ? (german ? "Trainingsplan" : "Session plan") : (german ? "Dein Training" : "Your workout");
+    const text = typeof rawTitle === "string" && rawTitle.trim() ? rawTitle.trim() : "";
+    if (!text) return fallback;
+    if (!german) return text;
+    return GERMAN_TITLES[text.toLowerCase()] || text;
+  }
 
-  function appendChartCard(chart, restoring) {
+  function appendChartCard(chart, restoring, { german = false } = {}) {
     const plan = chart?.metric === "session_plan";
     const initialSvg = (!plan && chart?.illustration) || chart?.svg;
     if (!initialSvg) return;
@@ -853,7 +892,7 @@
     head.className = "card-head";
     const title = document.createElement("figcaption");
     title.className = "card-title";
-    title.textContent = chart.title || (plan ? "Session plan" : "Your workout");
+    title.textContent = localizeChartTitle(chart.title, plan, german);
     head.append(title);
     if (chart.metric === "hr_comparison" && Number.isFinite(chart.summary?.deltaBpm)) {
       const d = chart.summary.deltaBpm;
@@ -883,17 +922,17 @@
     const foot = document.createElement("div");
     foot.className = "card-foot";
     const source = document.createElement("span");
-    const baseSource = CHART_SOURCES[chart.metric] || "Recorded workout";
+    const baseSource = (german ? CHART_SOURCES_DE[chart.metric] : CHART_SOURCES[chart.metric]) || (german ? "Aufgezeichnetes Training" : "Recorded workout");
     source.textContent = baseSource;
     foot.append(source);
     if (plan) {
-      decorateSessionTimeline(svgWrap.firstElementChild, chart);
+      decorateSessionTimeline(svgWrap.firstElementChild, chart, { german });
       card.dataset.plan = "true";
       const start = document.createElement("button");
       start.type = "button";
       start.className = "card-action plan-start";
       const sport = chart.sport === "ride" || records.data?.plan?.sport === "ride" ? "ride" : "run";
-      start.textContent = sport === "ride" ? "Start ride" : "Start run";
+      start.textContent = sport === "ride" ? (german ? "Fahrt starten" : "Start ride") : (german ? "Lauf starten" : "Start run");
       start.hidden = Boolean(workout);
       start.onclick = () => startWorkout(sport);
       foot.append(start);
@@ -921,8 +960,9 @@
         setStatus(target, baseSource, false);
         return true;
       };
-      setStatus(card, "Illustrating…", true);
-      if (liveCard) setStatus(liveCard, "Illustrating…", true);
+      const loadingText = german ? "Wird illustriert…" : "Illustrating…";
+      setStatus(card, loadingText, true);
+      if (liveCard) setStatus(liveCard, loadingText, true);
       api.request("/api/turn", { json: { action: "illustrate", turnId: chart.illustrationTurnId } })
         .then((result) => {
           const art = result?.illustration;
@@ -1167,7 +1207,16 @@
       return slide;
     });
     track.replaceChildren(...slides);
-    $("picker-dots").replaceChildren(...coaches.map(() => document.createElement("i")));
+    $("picker-dots").replaceChildren(...coaches.map((c, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dot-btn";
+      btn.setAttribute("role", "tab");
+      btn.setAttribute("aria-label", c.name);
+      btn.append(document.createElement("i"));
+      btn.onclick = () => scrollPickerTo(i, true);
+      return btn;
+    }));
     updatePickerInfo(focusIndex);
     requestAnimationFrame(() => scrollPickerTo(focusIndex, false));
   }
@@ -1192,9 +1241,15 @@
     const line = c.cue || c.tagline || "";
     $("picker-line").textContent = line;
     $("picker-bubble").hidden = !line;
-    $("picker-choose").textContent = "Coach with " + c.name.split(" ")[0];
+    const isCurrent = pickerIndex === selectedIndex;
+    const chooseBtn = $("picker-choose");
+    chooseBtn.textContent = isCurrent ? "Selected · " + c.name.split(" ")[0] : "Coach with " + c.name.split(" ")[0];
+    chooseBtn.classList.toggle("is-selected", isCurrent);
     [...$("picker-track").children].forEach((el, i) => el.classList.toggle("is-current", i === pickerIndex));
-    [...$("picker-dots").children].forEach((el, i) => el.classList.toggle("is-current", i === pickerIndex));
+    [...$("picker-dots").children].forEach((el, i) => {
+      el.classList.toggle("is-current", i === pickerIndex);
+      el.setAttribute("aria-selected", String(i === pickerIndex));
+    });
   }
 
   let pickerScrollFrame = 0;
@@ -1271,6 +1326,19 @@
     createSheet.dataset.step = step;
   }
 
+  function syncPhotoState() {
+    const label = photo ? "Change photo" : "Add photo";
+    $("photo-thumb").setAttribute("aria-label", label);
+    $("photo-caption").textContent = label;
+  }
+
+  function syncVibePills() {
+    const current = $("custom-vibe").value.trim();
+    for (const pill of $("vibe-pills").querySelectorAll(".vibe-pill")) {
+      pill.setAttribute("aria-pressed", String(current === pill.dataset.vibe));
+    }
+  }
+
   function resetCreate() {
     photo = null;
     $("photo-preview").hidden = true;
@@ -1279,6 +1347,8 @@
     $("create-error").textContent = "";
     $("custom-name").value = "";
     $("custom-vibe").value = "";
+    syncPhotoState();
+    syncVibePills();
     setCreateControls(true);
   }
 
@@ -1310,9 +1380,17 @@
   $("custom-name").oninput = () => {
     if ($("create-error").textContent) $("create-error").textContent = "";
   };
+  $("custom-vibe").oninput = syncVibePills;
+  for (const pill of $("vibe-pills").querySelectorAll(".vibe-pill")) {
+    pill.onclick = () => {
+      $("custom-vibe").value = pill.dataset.vibe || "";
+      syncVibePills();
+    };
+  }
   $("skip-photo").onclick = () => {
     photo = null;
     $("photo-preview").hidden = true;
+    syncPhotoState();
     setCreateStep("details");
     $("custom-name").focus();
   };
@@ -1350,6 +1428,7 @@
       photo = null;
       $("create-error").textContent = "That photo couldn’t be opened. Try another one.";
     }
+    syncPhotoState();
     setCreateStep("details");
     $("custom-name").focus();
   }
@@ -1360,6 +1439,7 @@
     for (const id of ["custom-name", "custom-vibe", "create-submit", "photo-thumb", "close-create-2", "photo-camera", "photo-library", "skip-photo"]) {
       $(id).disabled = !enabled;
     }
+    for (const pill of $("vibe-pills").querySelectorAll(".vibe-pill")) pill.disabled = !enabled;
   }
 
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1514,12 +1594,6 @@
     syncControls();
   }
   spokenReplies.onchange = () => setMuted(!spokenReplies.checked);
-  const proactiveToggle = $("proactive-callouts");
-  proactiveToggle.checked = proactive;
-  proactiveToggle.onchange = () => {
-    proactive = proactiveToggle.checked;
-    store.set("david-proactive", proactive ? "on" : "off");
-  };
 
   async function pairMonitor(noteEl) {
     if (!hasSensors) {
@@ -1548,6 +1622,10 @@
   }
 
   // ---------------------------------------------------------------- onboarding
+  $("onboarding-sources").hidden = !hasSensors;
+  if (!hasSensors) {
+    $("onboarding-lede").textContent = "He talks you through every run — before, during, and after.";
+  }
   function maybeOnboard() {
     if (store.get("david-onboarded")) return;
     onboarding.showModal();
@@ -1566,7 +1644,6 @@
   const plainScene = "plain";
   let plannedRoute = [];
   let lastSensor = {};
-  let lastCueAt = 0;
   let previewFix = null;
   let locating = false;
   let previewStatus = "Locating you…";
@@ -1591,6 +1668,7 @@
     liveDismissed = null;
     pendingSport = sport;
     records.action("start", sport).finally(() => { pendingSport = null; });
+    window.davidVoice?.setMicMuted?.(false);
     startVoiceInGesture();
   }
 
@@ -1610,7 +1688,7 @@
   }
 
   function previewLocation() {
-    if (workout || locating || (previewFix && Date.now() - previewFix.at < 60000)) return;
+    if (locating || (previewFix && Date.now() - previewFix.at < 60000)) return;
     if (!navigator.geolocation) { previewStatus = "Location isn’t available here."; return; }
     locating = true;
     previewStatus = "Locating you…";
@@ -1635,12 +1713,11 @@
       return;
     }
     if (!mapView.open) mapView.showModal();
-    previewLocation();
+    if (!trackPoints(mapWorkout, lastSensor).length) previewLocation();
     if (records.data) records.render();
   }
   $("close-map").onclick = () => mapView.close();
   mapView.addEventListener("close", () => { mapWorkout = null; });
-  $("open-map").onclick = () => planRoute();
   $("live-map").onclick = () => openMap(workout);
 
   function speedReading(w, sensor) {
@@ -1826,6 +1903,8 @@
       text.append(words);
       caption.replaceChildren(text);
       $("live-heard").classList.add("is-answered");
+      const talk = caption.parentElement;
+      if (talk) requestAnimationFrame(() => { talk.scrollTop = talk.scrollHeight; });
     }
   }
 
@@ -1866,9 +1945,9 @@
     $("live-distance-cell").hidden = !hasDistance;
     $("live-distance").textContent = hasDistance ? km(w.distanceM) : "";
     const gpsNote = sensor.gpsStatus && !/^Waiting for/i.test(sensor.gpsStatus) ? sensor.gpsStatus : "";
-    const note = w.status === "paused" ? "Paused" : gpsNote;
-    $("live-note").textContent = note;
     const paused = w.status === "paused";
+    $("live-paused-pill").hidden = !paused;
+    $("live-note").textContent = gpsNote;
     $("pause").setAttribute("aria-label", paused ? "Resume" : "Pause");
     $("pause").querySelector("use").setAttribute("href", paused ? "#i-play" : "#i-pause");
     for (const id of ["pause", "finish"]) $(id).disabled = Boolean(sensor.busy);
@@ -1888,16 +1967,23 @@
     const stats = [];
     if (hasDistance) stats.push(["Distance", (w.distanceM / 1000).toFixed(Math.round(w.distanceM / 10) % 10 ? 2 : 1), "km"]);
     stats.push(["Time", clock(seconds), ""]);
-    if (hasDistance && w.distanceM >= 50 && seconds > 0) {
-      if (ride) stats.push(["Avg speed", ((w.distanceM / seconds) * 3.6).toFixed(1), "km/h"]);
-      else stats.push(["Avg pace", pace(Math.round(seconds / (w.distanceM / 1000))), "/km"]);
+    if (hasDistance && w.distanceM >= 50 && seconds >= 10) {
+      if (ride) {
+        const kph = (w.distanceM / seconds) * 3.6;
+        if (kph > 0 && kph <= 80) stats.push(["Avg speed", kph.toFixed(1), "km/h"]);
+      } else {
+        const spk = seconds / (w.distanceM / 1000);
+        if (spk >= 120 && spk <= 1800) stats.push(["Avg pace", pace(Math.round(spk)), "/km"]);
+      }
     }
     if (w.avgHr) stats.push(["Avg heart rate", String(w.avgHr), "bpm"]);
     else if (w.peakHr) stats.push(["Peak heart rate", String(w.peakHr), "bpm"]);
     const key = JSON.stringify(stats);
-    if ($("finish-stats").dataset.key !== key) {
-    $("finish-stats").dataset.key = key;
-    $("finish-stats").replaceChildren(...stats.map(([label, value, unit], i) => {
+    const grid = $("finish-stats");
+    grid.dataset.count = String(stats.length);
+    if (grid.dataset.key !== key) {
+    grid.dataset.key = key;
+    grid.replaceChildren(...stats.map(([label, value, unit], i) => {
       const cell = document.createElement("div");
       cell.style.setProperty("--i", String(i));
       const dt = document.createElement("dt");
@@ -1991,7 +2077,14 @@
       playReaction("celebrate");
       launchConfetti();
       countUpStats();
-      playClip($("finish-figure").parentElement, clipFor(currentCoach(), "celebrate"));
+      const finishGround = $("finish-figure").parentElement;
+      const celebrateName = clipFor(currentCoach(), "celebrate");
+      const celebrateClip = playClip(finishGround, celebrateName);
+      if (celebrateClip) {
+        celebrateClip.addEventListener("ended", () => {
+          if (finishGround.dataset.clip === celebrateName) stopClip(finishGround);
+        }, { once: true });
+      }
     } else {
       stopClip($("finish-figure").parentElement);
     }
@@ -2072,6 +2165,7 @@
       button.classList.add("is-confirm");
       button.closest(".capsule")?.classList.add("is-confirm");
       button.textContent = "Tap to end";
+      syncControls();
       clearTimeout(endConfirmTimer);
       endConfirmTimer = setTimeout(resetEnd, 3000);
       return;
@@ -2092,24 +2186,35 @@
     $("finish").classList.remove("is-confirm");
     $("finish").closest(".capsule")?.classList.remove("is-confirm");
     $("finish").textContent = "End";
+    syncControls();
   }
 
   // Workout history in the profile sheet. Timestamps may be epoch ms or ISO.
   const workoutDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
   let renderedHistory;
+  let renderedHistoryTrackKey;
   function renderWorkoutHistory(entries = []) {
-    if (entries === renderedHistory) return;
+    const latestW = records.data?.workout;
+    const trackKey = latestW?.track?.length ? `${latestW.id}:${latestW.started}:${latestW.track.length}` : "";
+    if (entries === renderedHistory && trackKey === renderedHistoryTrackKey) return;
     renderedHistory = entries;
+    renderedHistoryTrackKey = trackKey;
     const rows = entries.map((entry) => {
       const row = document.createElement("li");
       const left = document.createElement("div");
       const title = document.createElement("strong");
       title.textContent = entry.sport === "ride" ? "Ride" : "Run";
       const date = document.createElement("time");
-      const started = new Date(typeof entry.started === "string" && /^\d+$/.test(entry.started) ? Number(entry.started) : entry.started);
+      const startedMs = typeof entry.started === "number"
+        ? entry.started
+        : typeof entry.started === "string" && /^\d+$/.test(entry.started)
+          ? Number(entry.started)
+          : Date.parse(entry.started);
+      const started = new Date(startedMs);
       if (!Number.isNaN(started.getTime())) {
         date.dateTime = started.toISOString();
-        date.textContent = workoutDate.format(started);
+        const rel = relativeDay(startedMs);
+        date.textContent = rel ? rel[0].toUpperCase() + rel.slice(1) : workoutDate.format(started);
       }
       left.append(title, date);
       const meta = document.createElement("span");
@@ -2119,7 +2224,30 @@
       if (Number.isFinite(entry.elapsedSeconds)) parts.push(clock(entry.elapsedSeconds));
       if (entry.avgHr) parts.push(entry.avgHr + " bpm");
       meta.textContent = parts.join(" · ");
-      row.append(left, meta);
+      const mappedWorkout = Array.isArray(entry.track) && entry.track.length
+        ? entry
+        : latestW && Array.isArray(latestW.track) && latestW.track.length && Math.abs((latestW.started || 0) - startedMs) < 2000
+          ? latestW
+          : null;
+      if (mappedWorkout) {
+        row.classList.add("is-tappable");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "history-row";
+        const right = document.createElement("span");
+        right.className = "history-right";
+        const chev = symbolIcon("i-chevron-right");
+        chev.classList.add("row-chevron");
+        right.append(meta, chev);
+        btn.append(left, right);
+        btn.onclick = () => {
+          profileSheet.close();
+          openMap(mappedWorkout);
+        };
+        row.append(btn);
+      } else {
+        row.append(left, meta);
+      }
       return row;
     });
     $("workout-history-list").replaceChildren(...rows);
@@ -2169,27 +2297,9 @@
     const name = typeof sensor.deviceName === "string" && sensor.deviceName.trim() ? sensor.deviceName.trim().slice(0, 40) : "Heart-rate monitor";
     for (const id of ["profile-monitor-name", "onboarding-monitor-name"]) $(id).textContent = name;
     for (const id of ["profile-watch-status", "onboarding-monitor-status"]) sourceTrail($(id), state, liveHr);
-    $("profile-monitor").disabled = Boolean(connected);
     $("onboarding-monitor").disabled = Boolean(connected);
     if (connected && /Searching/.test($("sources-note").textContent)) $("sources-note").textContent = "";
     else if (!connected && sensor.deviceStatus && hasSensors && profileSheet.open) $("sources-note").textContent = sensor.deviceStatus;
-  }
-
-  function maybeSpeedCue(w) {
-    if (!proactive || w?.status !== "active" || muted || sending || voiceState !== "off" || player.isSpeaking() || Date.now() - lastCueAt < 120000) return;
-    const recent = w.speed.filter(([t, v]) => Date.now() - t < 65000 && v > 0.5);
-    const mid = recent.length ? recent[0][0] + 30000 : 0;
-    const before = recent.filter(([t]) => t < mid);
-    const after = recent.filter(([t]) => t >= mid);
-    if (before.length < 4 || after.length < 4 || recent.at(-1)[0] - recent[0][0] <= 50000) return;
-    const avg = (arr) => arr.reduce((s, p) => s + p[1], 0) / arr.length;
-    const change = (avg(after) / avg(before) - 1) * 100;
-    if (Math.abs(change) < 20 || !after.every((p) => (change > 0 ? p[1] > avg(before) * 1.1 : p[1] < avg(before) * 0.9))) return;
-    lastCueAt = Date.now();
-    const text = "Your speed " + (change > 0 ? "went up" : "dropped") + " about " + Math.round(Math.abs(change)) + " percent over the last minute.";
-    // The cue is its own line; it never replaces the coach's last real reply.
-    appendCoachLine(text, { cue: true });
-    player.speak({ text, coach: currentCoach().id, voiceId: currentCoach().voiceId, style: currentCoach().voiceStyle });
   }
 
   function restoreTurns(data) {
@@ -2244,17 +2354,18 @@
     const shownMap = mapWorkout || workout;
     const ride = (shownMap || w)?.sport === "ride";
     $("map-title").textContent = shownMap ? (ride ? "Your ride" : "Your run") : "Where you are";
-    $("open-map").hidden = !sensor.native;
-    $("open-map").textContent = plannedRoute.length ? "Edit route" : "Plan a route";
     const points = trackPoints(shownMap, sensor);
-    const preview = !shownMap && previewFix ? previewFix.coordinates : null;
-    const gpsMessage = shownMap?.status === "active"
-      ? sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see your map." : "")
-      : shownMap ? (points.length || plannedRoute.length ? "" : "No GPS points recorded yet.") : (preview || plannedRoute.length ? "" : previewStatus);
+    const preview = !points.length && previewFix ? previewFix.coordinates : null;
+    const gpsMessage = points.length || plannedRoute.length
+      ? ""
+      : preview
+        ? ""
+        : shownMap?.status === "active"
+          ? (sensor.gpsStatus || previewStatus)
+          : previewStatus;
     $("gps-status").textContent = gpsMessage;
     if (mapView.open) drawTrack(points, plannedRoute, preview);
 
-    maybeSpeedCue(workout);
     $("home-start").hidden = Boolean(workout);
     if (app.dataset.home !== "off") renderHomeSub();
     const week = (data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
