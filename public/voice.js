@@ -536,6 +536,7 @@ function nativeVoiceSession(bridge, options) {
     },
     stop() {
       activeCoach = null;
+      voiceRegistry.muted = false;
       bridge.postMessage({ action: "stop" });
       // The native side confirms with a state event; do not leave the page in
       // "connecting" if that never comes (app in the background, older build).
@@ -582,6 +583,7 @@ function voiceSession(options = {}) {
     if (!session) return;
     current = null;
     voiceRegistry.mode = null;
+    voiceRegistry.muted = false;
     session.controller.abort();
     for (const cleanup of session.cleanups.splice(0).reverse()) {
       try {
@@ -632,7 +634,7 @@ function voiceSession(options = {}) {
     if (current !== session) return;
     voiceMark(timing, "replyAt");
     const reply = typeof turn === "string" ? turn : turn?.reply;
-    if (!reply || voiceTurnIsStale(context, options)) return;
+    if (!reply || voiceTurnIsStale(context, options) || options?.isMuted?.()) return;
     const result = await voicePlayer.speak({
       text: reply,
       voiceId: typeof turn === "object" ? turn.voiceId : undefined,

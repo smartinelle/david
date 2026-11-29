@@ -75,11 +75,30 @@
           }
           // Only use the matte if it removed a real backdrop and kept a real figure.
           let clear = 0;
-          for (let p = 3; p < d.length; p += 4) if (d[p] === 0) clear++;
+          let minX = w, minY = h, maxX = -1, maxY = -1;
+          for (let p = 0; p < w * h; p++) {
+            if (d[p * 4 + 3] === 0) {
+              clear++;
+            } else {
+              const x = p % w, y = (p / w) | 0;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
           const share = clear / (w * h);
-          if (share < 0.2 || share > 0.92) return resolve(null);
+          if (share < 0.2 || share > 0.92 || maxX <= minX || maxY <= minY) return resolve(null);
           g.putImageData(image, 0, 0);
-          resolve(canvas.toDataURL("image/png"));
+          // Trim transparent borders so custom figures stand flush on the shadow at preset scale.
+          const cropW = maxX - minX + 1;
+          const cropH = maxY - minY + 1;
+          const pad = Math.round(cropH * 0.02);
+          const out = document.createElement("canvas");
+          out.width = cropW + pad * 2;
+          out.height = cropH + pad;
+          out.getContext("2d").drawImage(canvas, minX, minY, cropW, cropH, pad, pad, cropW, cropH);
+          resolve(out.toDataURL("image/png"));
         } catch {
           resolve(null); // Tainted canvas or decode error: keep the original.
         }
@@ -272,7 +291,6 @@
   const profileSheet = $("sheet-profile");
   const createSheet = $("sheet-create");
   const mapView = $("map-view");
-  const library = $("scene-library");
   const onboarding = $("onboarding");
   const hasSensors = Boolean(window.webkit?.messageHandlers?.sensors);
   const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -379,6 +397,7 @@
     coach: () => currentCoach().id,
     sport: () => workout?.sport || pendingSport || "run",
     chatStartedAt: () => chatStartedAt,
+    isMuted: () => muted,
     onSavedTurn: showSavedTurn,
     player,
     onTurn: sendTurn,
@@ -434,6 +453,7 @@
   function voiceWord() {
     const name = currentCoach().name;
     if (speaking() && voiceState !== "off") return name + " is speaking";
+    if (voiceState === "listen" && window.davidVoice?.micMuted) return "Mic muted";
     if (voiceState === "listen" && chatHearing) return "Hearing you…";
     return { connecting: "Connecting…", listen: "Listening", reply: name + " is thinking", speaking: name + " is speaking" }[voiceState] || "";
   }
@@ -480,7 +500,11 @@
     $("voice-button").disabled = sending;
     $("voice-state").textContent = voiceWord();
     const micMute = typeof window.davidVoice?.setMicMuted === "function";
+    const micIsMuted = Boolean(window.davidVoice?.micMuted);
     $("voice-mute").hidden = !micMute;
+    $("voice-mute").setAttribute("aria-pressed", String(micIsMuted));
+    $("voice-mute").setAttribute("aria-label", micIsMuted ? "Unmute microphone" : "Mute microphone");
+    $("voice-mute").querySelector("use")?.setAttribute("href", micIsMuted ? "#i-mic-off" : "#i-mic");
     $("live-voice").setAttribute("aria-pressed", String(live));
     $("live-voice").setAttribute("aria-label", live ? "Stop talking" : "Talk to your coach");
     $("live-voice").disabled = sending && !live;
@@ -615,18 +639,34 @@
 
   // While a workout is live, answers stay on the live screen: the latest rich result
   // (chart, tool call) shows under the metrics; the chat keeps its own copy.
+  let liveResultFor = null;
   function liveResultsOn() {
-    return false; // reverted: answers during a run stay in the white chat (user decision)
+    return Boolean(workout && app.dataset.mode === "live");
   }
   function showLiveResult(el) {
     const box = $("live-rich");
+    liveResultFor = workout?.id || null;
     el.classList.add("is-live", "is-new");
+    if (el.classList.contains("chart-card")) {
+      el.querySelectorAll(".plan-start").forEach((btn) => { btn.hidden = true; });
+      const head = el.querySelector(".card-head");
+      if (head && !head.querySelector(".live-rich-close")) {
+        const close = document.createElement("button");
+        close.type = "button";
+        close.className = "live-rich-close";
+        close.setAttribute("aria-label", "Dismiss chart");
+        close.append(symbolIcon("i-close"));
+        close.onclick = clearLiveResult;
+        head.append(close);
+      }
+    }
     box.replaceChildren(el);
     box.hidden = false;
     $("view-live").toggleAttribute("data-rich", true);
     return el;
   }
   function clearLiveResult() {
+    liveResultFor = null;
     const box = $("live-rich");
     if (box.hidden) return;
     box.replaceChildren();
@@ -721,7 +761,7 @@
       appendToolRow(tool || {})?.done(tool?.result);
     }
     appendCoachLine(turn.reply, { restoring });
-    if (turn.routeRequested && hasSensors) {
+    if (turn.routeRequested) {
       const card = document.createElement("div");
       card.className = "card";
       const foot = document.createElement("div");
@@ -732,7 +772,7 @@
       action.type = "button";
       action.className = "card-action";
       action.textContent = "Open map";
-      action.onclick = openMap;
+      action.onclick = () => openMap();
       foot.append(label, action);
       card.append(foot);
       thread.append(card);
@@ -797,11 +837,16 @@
     pace_trend: "Recorded speed",
     weekly_distance: "Your recorded workouts",
     session_plan: "Planned effort",
+    custom: "Coach visual",
   };
 
   function appendChartCard(chart, restoring) {
-    if (!chart?.svg) return;
-    const plan = chart.metric === "session_plan";
+    const plan = chart?.metric === "session_plan";
+    const initialSvg = (!plan && chart?.illustration) || chart?.svg;
+    if (!initialSvg) return;
+    const isCustom = chart.metric === "custom";
+    const isRecolored = Boolean(chart.color && chart.color !== "orange");
+    const initialEspresso = chart.source === "espresso" || isCustom || Boolean(!plan && chart.illustration);
     const card = document.createElement("figure");
     card.className = "card chart-card";
     const head = document.createElement("div");
@@ -820,7 +865,13 @@
     }
     const svgWrap = document.createElement("div");
     svgWrap.className = "chart-svg";
-    if (!mountSafeSvg(svgWrap, chart.svg)) return;
+    if (initialEspresso) svgWrap.classList.add("is-espresso");
+    if (isCustom) svgWrap.classList.add("is-custom");
+    if (isRecolored) {
+      svgWrap.classList.add("is-recolored");
+      svgWrap.dataset.color = chart.color;
+    }
+    if (!mountSafeSvg(svgWrap, initialSvg)) return;
     card.append(head);
     if (chart.subtitle) {
       const meta = document.createElement("p");
@@ -832,7 +883,8 @@
     const foot = document.createElement("div");
     foot.className = "card-foot";
     const source = document.createElement("span");
-    source.textContent = CHART_SOURCES[chart.metric] || "Recorded workout";
+    const baseSource = CHART_SOURCES[chart.metric] || "Recorded workout";
+    source.textContent = baseSource;
     foot.append(source);
     if (plan) {
       decorateSessionTimeline(svgWrap.firstElementChild, chart);
@@ -847,13 +899,47 @@
       foot.append(start);
     }
     card.append(foot);
-    // The measured chart is the card. The generated illustration of the same
-    // series rendered pale and unreadable in the thread (and as a broken 44px
-    // corner icon before), so it isn't requested or shown here.
     thread.append(card);
     renderWorkoutScene(workout);
-    if (!restoring && liveResultsOn()) return showLiveResult(card.cloneNode(true));
-    return card;
+    const liveCard = !restoring && liveResultsOn() ? showLiveResult(card.cloneNode(true)) : null;
+
+    if (!plan && !restoring && !initialEspresso && chart.illustrationTurnId) {
+      const setStatus = (target, text, loading) => {
+        const label = target?.querySelector(".card-foot > span");
+        if (!label) return;
+        label.textContent = text;
+        label.classList.toggle("is-loading", Boolean(loading));
+      };
+      const upgrade = (target, art) => {
+        const wrap = target?.querySelector(".chart-svg");
+        if (!wrap || !mountSafeSvg(wrap, art)) return false;
+        wrap.classList.add("is-espresso");
+        if (isRecolored) {
+          wrap.classList.add("is-recolored");
+          wrap.dataset.color = chart.color;
+        }
+        setStatus(target, baseSource, false);
+        return true;
+      };
+      setStatus(card, "Illustrating…", true);
+      if (liveCard) setStatus(liveCard, "Illustrating…", true);
+      api.request("/api/turn", { json: { action: "illustrate", turnId: chart.illustrationTurnId } })
+        .then((result) => {
+          const art = result?.illustration;
+          if (art && upgrade(card, art)) {
+            if (liveCard?.isConnected) upgrade(liveCard, art);
+            scrollThread(true);
+          } else {
+            setStatus(card, baseSource, false);
+            if (liveCard?.isConnected) setStatus(liveCard, baseSource, false);
+          }
+        })
+        .catch(() => {
+          setStatus(card, baseSource, false);
+          if (liveCard?.isConnected) setStatus(liveCard, baseSource, false);
+        });
+    }
+    return liveCard || card;
   }
 
   // ---------------------------------------------------------------- turns
@@ -868,8 +954,9 @@
     player.unlock();
     const generation = chatGeneration;
     const coach = currentCoach();
+    let userBubble = null;
     if (input.text) {
-      appendUser(input.text);
+      userBubble = appendUser(input.text);
       showHeard(input.text);
     }
     clearLiveResult(); // a new question replaces the last answer on the live screen
@@ -910,6 +997,10 @@
       return turn;
     } catch (error) {
       thinking.remove();
+      if (userBubble && input.text) {
+        userBubble.remove();
+        if (!hasConversation() && app.dataset.mode === "chat" && app.dataset.home === "off") showHome();
+      }
       throw error;
     } finally {
       sending = false;
@@ -931,16 +1022,20 @@
     try {
       await sendTurn({ text });
     } catch (error) {
-      if (error?.name !== "AbortError") showError(error.message);
+      if (error?.name !== "AbortError") {
+        if (!field.value) field.value = text;
+        syncControls();
+        showError(error.message);
+      }
     }
   };
   $("voice-button").onclick = toggleVoice;
   $("voice-end").onclick = () => voice.stop();
   $("voice-mute").onclick = () => {
-    const next = $("voice-mute").getAttribute("aria-pressed") !== "true";
+    const next = !window.davidVoice?.micMuted;
     window.davidVoice?.setMicMuted?.(next);
-    $("voice-mute").setAttribute("aria-pressed", String(next));
-    $("voice-mute").setAttribute("aria-label", next ? "Unmute microphone" : "Mute microphone");
+    syncControls();
+    renderVoiceFigure();
   };
 
   // ---------------------------------------------------------------- coach
@@ -965,6 +1060,7 @@
     heardFor = null;
     liveAwaitingReply = false;
     clearChatHeard();
+    clearLiveResult();
     $("live-heard").hidden = true;
     $("live-heard").classList.remove("is-placeholder", "is-answered");
     $("live-caption").hidden = true;
@@ -1210,6 +1306,10 @@
   $("close-create").onclick = closeCreate;
   $("close-create-2").onclick = closeCreate;
   $("close-create-3").onclick = closeCreate;
+  $("close-create-4").onclick = closeCreate;
+  $("custom-name").oninput = () => {
+    if ($("create-error").textContent) $("create-error").textContent = "";
+  };
   $("skip-photo").onclick = () => {
     photo = null;
     $("photo-preview").hidden = true;
@@ -1410,7 +1510,7 @@
     muted = next;
     spokenReplies.checked = !muted;
     store.set("david-spoken-replies", muted ? "off" : "on");
-    if (muted && voiceState === "off") player.stop();
+    if (muted) player.stop();
     syncControls();
   }
   spokenReplies.onchange = () => setMuted(!spokenReplies.checked);
@@ -1423,7 +1523,9 @@
 
   async function pairMonitor(noteEl) {
     if (!hasSensors) {
-      noteEl.textContent = "Pair your heart-rate monitor in the David app on iPhone.";
+      noteEl.textContent = noteEl.id === "onboarding-monitor-status"
+        ? "Use iPhone app"
+        : "Pair your heart-rate monitor in the David app on iPhone.";
       return;
     }
     try {
@@ -1436,27 +1538,8 @@
   }
   $("profile-monitor").onclick = () => pairMonitor($("sources-note"));
 
-  const stravaBrowser = window.webkit?.messageHandlers?.stravaLogin;
-  async function openStrava(event, noteEl) {
-    if (stravaBrowser) {
-      event?.preventDefault();
-      stravaBrowser.postMessage({});
-    } else if (hasSensors) {
-      event?.preventDefault();
-      try {
-        await navigator.clipboard.writeText("https://www.strava.com/login");
-        noteEl.textContent = "Link copied. Paste it into Safari to sign in.";
-      } catch {
-        noteEl.textContent = "Open www.strava.com/login in Safari.";
-      }
-    } else if (!event) {
-      window.open("https://www.strava.com/login", "_blank", "noopener,noreferrer");
-    }
-  }
-  $("strava-login").onclick = (event) => openStrava(event, $("sources-note"));
-
   // Dialog backdrops close their sheet.
-  for (const dlg of [profileSheet, pickerSheet, createSheet, library]) {
+  for (const dlg of [profileSheet, pickerSheet, createSheet]) {
     dlg.addEventListener("click", (event) => {
       if (event.target !== dlg) return;
       const box = dlg.getBoundingClientRect();
@@ -1475,7 +1558,6 @@
   };
   onboarding.addEventListener("cancel", (event) => event.preventDefault());
   $("onboarding-monitor").onclick = () => pairMonitor($("onboarding-monitor-status"));
-  $("onboarding-strava").onclick = () => openStrava(null, $("onboarding-lede"));
 
   // ---------------------------------------------------------------- workout
   const records = workoutClient({ onChange: renderRecorded, onError: showError });
@@ -1517,8 +1599,9 @@
     records.refresh().catch((error) => showError(error.message));
   }
 
-  function planRoute() {
-    const shown = workout || records.data?.workout;
+  let mapWorkout = null;
+  function planRoute(targetWorkout = null) {
+    const shown = targetWorkout || mapWorkout || workout || records.data?.workout;
     records.post("map", {
       track: trackPoints(shown, lastSensor),
       route: plannedRoute,
@@ -1544,9 +1627,11 @@
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
   }
 
-  function openMap() {
+  function openMap(targetWorkout = null) {
+    const chosen = targetWorkout && typeof targetWorkout === "object" && "track" in targetWorkout ? targetWorkout : null;
+    mapWorkout = chosen || workout || null;
     if (hasSensors) {
-      planRoute();
+      planRoute(mapWorkout);
       return;
     }
     if (!mapView.open) mapView.showModal();
@@ -1554,8 +1639,9 @@
     if (records.data) records.render();
   }
   $("close-map").onclick = () => mapView.close();
-  $("open-map").onclick = planRoute;
-  $("live-map").onclick = openMap;
+  mapView.addEventListener("close", () => { mapWorkout = null; });
+  $("open-map").onclick = () => planRoute();
+  $("live-map").onclick = () => openMap(workout);
 
   function speedReading(w, sensor) {
     const fix = sensor.lastFix;
@@ -1614,15 +1700,16 @@
       open.type = "button";
       open.className = "card-action quiet";
       open.textContent = "Open map";
-      open.onclick = openMap;
+      open.onclick = () => openMap(card.workout);
       foot.append(source, open);
       root.append(svg, head, meta, foot);
       hideGreeting();
       thread.append(root);
       scrollThread(true);
-      card = { root, svg, path, title, meta, source };
+      card = { root, svg, path, title, meta, source, workout: w };
       runCards.set(w.id, card);
     }
+    card.workout = w;
     const ride = w.sport === "ride";
     const status = w.status === "finished" ? "" : w.status === "paused" ? " · paused" : " · recording";
     card.title.textContent = (ride ? "Ride" : "Run") + status;
@@ -1696,14 +1783,16 @@
   function renderVoiceFigure() {
     const ground = $("voice-coach");
     const c = currentCoach();
+    const wasShown = app.hasAttribute("data-voice-figure");
     const show = voiceState !== "off" && app.dataset.mode === "chat" && app.dataset.home !== "on";
     app.toggleAttribute("data-voice-figure", show);
+    if (show && !wasShown) scrollThread(true);
     const img = $("voice-figure");
     const src = cutoutFor(c);
     if (img.getAttribute("src") !== src) img.src = src;
     if (!show) { if (ground.dataset.clip) stopClip(ground); return; }
     if (ground.dataset.lock) return; // a scripted reaction is playing
-    const clip = speaking() ? clipFor(c, "talk") : clipFor(c, "listen");
+    const clip = speaking() ? clipFor(c, "talk") : (!window.davidVoice?.micMuted ? clipFor(c, "listen") : null);
     if (clip) playClip(ground, clip, { loop: true });
     else if (ground.dataset.clip) stopClip(ground);
   }
@@ -1795,7 +1884,7 @@
     if (w.peakHr) sub.push("Peak " + w.peakHr + " bpm");
     sub.push(new Intl.DateTimeFormat(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" }).format(new Date(w.started)));
     const seconds = Math.floor(Number(w.elapsedMs) / 1000);
-    const hasDistance = w.track.length > 0 && w.distanceM > 0;
+    const hasDistance = w.track.length > 0 && (w.distanceM || 0) >= 10;
     const stats = [];
     if (hasDistance) stats.push(["Distance", (w.distanceM / 1000).toFixed(Math.round(w.distanceM / 10) % 10 ? 2 : 1), "km"]);
     stats.push(["Time", clock(seconds), ""]);
@@ -1844,7 +1933,8 @@
       const clockMatch = /^(\d+):(\d{2})$/.exec(final);
       const num = clockMatch ? Number(clockMatch[1]) * 60 + Number(clockMatch[2]) : Number(final);
       const decimals = clockMatch ? 0 : (final.split(".")[1] || "").length;
-      return Number.isFinite(num) && final ? { node, final, num, clock: Boolean(clockMatch), decimals } : null;
+      const padMin = clockMatch ? clockMatch[1].length : 0;
+      return Number.isFinite(num) && final ? { node, final, num, clock: Boolean(clockMatch), padMin, decimals } : null;
     }).filter(Boolean);
     const started = performance.now();
     const duration = 900;
@@ -1854,11 +1944,15 @@
       for (const c of cells) {
         if (t >= 1) { c.node.nodeValue = c.final; continue; }
         const v = c.num * eased;
-        c.node.nodeValue = c.clock ? Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0") : v.toFixed(c.decimals);
+        c.node.nodeValue = c.clock
+          ? String(Math.floor(v / 60)).padStart(c.padMin, "0") + ":" + String(Math.floor(v % 60)).padStart(2, "0")
+          : v.toFixed(c.decimals);
       }
       if (t < 1) requestAnimationFrame(step);
     };
-    for (const c of cells) c.node.nodeValue = c.clock ? "0:00" : (0).toFixed(c.decimals);
+    for (const c of cells) {
+      c.node.nodeValue = c.clock ? "0".repeat(Math.max(1, c.padMin)) + ":00" : (0).toFixed(c.decimals);
+    }
     requestAnimationFrame(step);
   }
 
@@ -1922,6 +2016,8 @@
     if (banner) {
       const ride = workout.sport === "ride";
       $("workout-banner-text").textContent = (ride ? "Ride" : "Run") + (workout.status === "paused" ? " paused" : " · " + clock(elapsedSeconds(workout)));
+      const action = $("workout-banner").querySelector(".workout-banner-action");
+      if (action) action.textContent = ride ? "Back to ride" : "Back to run";
     }
   }
 
@@ -1956,6 +2052,7 @@
     heardFor = null;
     liveAwaitingReply = false;
     clearChatHeard();
+    clearLiveResult();
     $("live-heard").hidden = true;
     $("live-heard").classList.remove("is-placeholder", "is-answered");
     $("live-caption").hidden = true;
@@ -1973,6 +2070,7 @@
     const button = $("finish");
     if (!button.classList.contains("is-confirm")) {
       button.classList.add("is-confirm");
+      button.closest(".capsule")?.classList.add("is-confirm");
       button.textContent = "Tap to end";
       clearTimeout(endConfirmTimer);
       endConfirmTimer = setTimeout(resetEnd, 3000);
@@ -1992,59 +2090,9 @@
   function resetEnd() {
     clearTimeout(endConfirmTimer);
     $("finish").classList.remove("is-confirm");
+    $("finish").closest(".capsule")?.classList.remove("is-confirm");
     $("finish").textContent = "End";
   }
-
-  // Scene library
-  let libraryWorkoutId = null;
-  async function openSceneLibrary() {
-    showError("");
-    try {
-      if (!records.data?.sceneCatalog) await records.refresh();
-      const { sceneCatalog, nextScene } = records.data;
-      libraryWorkoutId = workout?.id || null;
-      const selected = workout?.scene?.id || nextScene;
-      $("library-context").textContent = workout ? "Choose a visual for this workout." : "Choose a visual for your next workout.";
-      const cards = sceneCatalog.map((scene) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.dataset.scene = scene.id;
-        button.setAttribute("aria-pressed", String(scene.id === selected));
-        if (scene.id !== plainScene) {
-          const image = new Image();
-          image.src = "assets/workout-scenes/" + scene.id + ".webp?v=2";
-          image.alt = "";
-          button.append(image);
-        }
-        const title = document.createElement("strong");
-        title.textContent = scene.title;
-        const caption = document.createElement("span");
-        caption.textContent = scene.caption;
-        button.append(title, caption);
-        return button;
-      });
-      $("scene-options").replaceChildren(...cards);
-      profileSheet.close();
-      library.showModal();
-    } catch (error) {
-      $("sources-note").textContent = error.message;
-    }
-  }
-  $("profile-scenes").onclick = openSceneLibrary;
-  $("close-library").onclick = () => library.close();
-  $("scene-options").onclick = async (event) => {
-    const card = event.target.closest("button[data-scene]");
-    if (!card || library.dataset.busy) return;
-    library.dataset.busy = "true";
-    try {
-      await records.selectScene(card.dataset.scene, libraryWorkoutId);
-      library.close();
-    } catch (error) {
-      $("library-context").textContent = error.message;
-    } finally {
-      delete library.dataset.busy;
-    }
-  };
 
   // Workout history in the profile sheet. Timestamps may be epoch ms or ISO.
   const workoutDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -2067,7 +2115,7 @@
       const meta = document.createElement("span");
       meta.className = "history-meta tabular";
       const parts = [];
-      if (entry.distanceM) parts.push(km(entry.distanceM) + " km");
+      if ((entry.distanceM || 0) >= 10) parts.push(km(entry.distanceM) + " km");
       if (Number.isFinite(entry.elapsedSeconds)) parts.push(clock(entry.elapsedSeconds));
       if (entry.avgHr) parts.push(entry.avgHr + " bpm");
       meta.textContent = parts.join(" · ");
@@ -2173,6 +2221,7 @@
     if (w && lastSeenWorkout?.id === w.id && lastSeenWorkout.status !== "finished" && w.status === "finished") finishPending = w.id;
     lastSeenWorkout = w ? { id: w.id, status: w.status } : null;
     workout = w && w.status !== "finished" ? w : null;
+    if (!workout || (liveResultFor && liveResultFor !== workout.id)) clearLiveResult();
     if (!latestPlanChart && data.planChart) latestPlanChart = data.planChart;
     restoreTurns(data);
     renderWorkoutHistory(data.workoutHistory);
@@ -2190,28 +2239,39 @@
     renderLive(workout, sensor);
     renderWorkoutScene(workout);
     for (const button of thread.querySelectorAll(".plan-start")) button.hidden = Boolean(workout);
-    const sceneName = workout?.scene?.title || data.sceneCatalog?.find((item) => item.id === data.nextScene)?.title || "";
-    $("profile-scene-name").textContent = sceneName;
 
     // Full-screen map
-    const ride = (workout || w)?.sport === "ride";
-    $("map-title").textContent = workout ? (ride ? "Your ride" : "Your run") : "Where you are";
+    const shownMap = mapWorkout || workout;
+    const ride = (shownMap || w)?.sport === "ride";
+    $("map-title").textContent = shownMap ? (ride ? "Your ride" : "Your run") : "Where you are";
     $("open-map").hidden = !sensor.native;
     $("open-map").textContent = plannedRoute.length ? "Edit route" : "Plan a route";
-    $("track-map").dataset.scene = workout?.scene?.id && workout.scene.id !== plainScene ? workout.scene.id : "";
-    const points = trackPoints(workout, sensor);
-    const preview = !workout && previewFix ? previewFix.coordinates : null;
-    const gpsMessage = workout?.status === "active"
+    const points = trackPoints(shownMap, sensor);
+    const preview = !shownMap && previewFix ? previewFix.coordinates : null;
+    const gpsMessage = shownMap?.status === "active"
       ? sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see your map." : "")
-      : workout ? (points.length || plannedRoute.length ? "" : "No GPS points recorded yet.") : (preview || plannedRoute.length ? "" : previewStatus);
+      : shownMap ? (points.length || plannedRoute.length ? "" : "No GPS points recorded yet.") : (preview || plannedRoute.length ? "" : previewStatus);
     $("gps-status").textContent = gpsMessage;
     if (mapView.open) drawTrack(points, plannedRoute, preview);
 
     maybeSpeedCue(workout);
     $("home-start").hidden = Boolean(workout);
     if (app.dataset.home !== "off") renderHomeSub();
-    const week =(data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
-    $("profile-week").textContent = week > 0 ? week.toFixed(1) + " km this week" : "No workouts this week";
+    const week = (data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    const weekAgo = Date.now() - 7 * 86400000;
+    const weekCount = (data.workoutHistory || []).filter((entry) => {
+      const ts = typeof entry.started === "number"
+        ? entry.started
+        : typeof entry.started === "string" && /^\d+$/.test(entry.started)
+          ? Number(entry.started)
+          : Date.parse(entry.started);
+      return Number.isFinite(ts) && ts >= weekAgo;
+    }).length;
+    $("profile-week").textContent = week > 0
+      ? week.toFixed(1) + " km this week"
+      : weekCount > 0
+        ? `${weekCount} ${weekCount === 1 ? "workout" : "workouts"} this week`
+        : "No workouts this week";
     syncMode();
     syncControls();
   }

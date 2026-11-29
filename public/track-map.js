@@ -52,13 +52,10 @@ function createTrackMap(frame, tiles, path, dot) {
     frame.querySelector("#track-casing").setAttribute("d", track);
     plannedPath.setAttribute("d", line(planned));
     dot.style.display = position ? "" : "none";
-    const pin = frame.querySelector("#scene-pin");
-    pin.setAttribute("display", position && frame.dataset.scene ? "inline" : "none");
     if (position) {
       const [px, py] = project(position);
       dot.setAttribute("cx", px * scale - left);
       dot.setAttribute("cy", py * scale - top);
-      pin.setAttribute("transform", "translate(" + (px * scale - left) + " " + (py * scale - top) + ")");
     }
   };
 }

@@ -36,7 +36,7 @@ export function sceneCommand(text) {
   const object = "(?:workout )?(?:image|picture|background|scene)";
   if (new RegExp("^(?:(?:show me |give me |try |use )?(?:a different|another|a new|a random) " + object
     + "|(?:change|shuffle|swap|switch) (?:the |this |my )?" + object + ")$").test(words)) return "shuffle";
-  const named = words.match(/^(?:make it|switch to|use|show me|change (?:the |my )?(?:image|scene|background) to) (?:the )?(.+?)(?: scene| image)?$/);
+  const named = words.match(/^(?:make it|switch to|use|change (?:the |my )?(?:image|scene|background) to) (?:the )?(.+?)(?: scene| image)?$/);
   if (!named) return null;
   return sceneCatalog.find(scene => normalize(scene.title) === named[1] || scene.aliases.includes(named[1]))?.id || null;
 }

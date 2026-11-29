@@ -275,8 +275,17 @@ async function requestSpeech({ text, voiceId, style, coach, outputFormat, signal
   const fetchSignal = timeoutMs
     ? AbortSignal.any([AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])])
     : signal;
-  const send = (withConfig) =>
-    fetch(`${GRADIUM_API_BASE}/speech/tts`, {
+  const isGerman = /[äöüß]|\b(ich|du|wir|und|der|die|das|ein|eine|nicht|ist|bist|dein|deine|lauf|laufen|puls|tempo|weiter|jetzt|hier|heute|bitte|danke|hallo|auf|mit|für)\b/i.test(cleanText);
+  const jsonConfig = (withConfig) => {
+    const base = { ...(resolved.config || {}) };
+    if (isGerman && base.rewrite_rules === "en") delete base.rewrite_rules;
+    if (withConfig) return Object.keys(base).length ? { json_config: base } : {};
+    return base.rewrite_rules ? { json_config: { rewrite_rules: base.rewrite_rules } } : {};
+  };
+  let usedConfig = true;
+  const send = (withConfig) => {
+    usedConfig = withConfig;
+    return fetch(`${GRADIUM_API_BASE}/speech/tts`, {
       method: "POST",
       redirect: "error",
       signal: fetchSignal,
@@ -287,13 +296,12 @@ async function requestSpeech({ text, voiceId, style, coach, outputFormat, signal
         model_name: "default",
         output_format: format,
         only_audio: true,
-        // The bare retry still keeps the language rules: without them a German
-        // voice reads digits in German.
-        ...(withConfig
-          ? { json_config: resolved.config }
-          : resolved.config?.rewrite_rules ? { json_config: { rewrite_rules: resolved.config.rewrite_rules } } : {}),
+        // Keep English number rewrite rules for English text on German voices,
+        // but let German text pronounce numbers natively in German.
+        ...jsonConfig(withConfig),
       }),
     });
+  };
   const drop = (res) => res.body?.cancel().catch(() => {});
 
   try {
@@ -306,7 +314,7 @@ async function requestSpeech({ text, voiceId, style, coach, outputFormat, signal
       await drop(res);
       await new Promise((resolve) => setTimeout(resolve, 400));
       if (signal?.aborted) throw abortError();
-      res = await send(true);
+      res = await send(usedConfig);
     }
     if (!res.ok) {
       await drop(res);

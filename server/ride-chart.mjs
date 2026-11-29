@@ -98,12 +98,26 @@ export async function rideChart(metric, workout, weekly, windowSeconds = 0, illu
   // A dozen measured points are kept with the chart so a deferred
   // illustration can be drawn from the same data later.
   chart.series = thin(reduced, 12);
+  if (isWeek) chart.weekdays = (weekly || []).map((d) => weekdayLabel(d.day)).filter(Boolean);
   if (illustrationTurnId) return { ...chart, illustrationTurnId };
   return illustrateChart(chart);
 }
 
-function artPrompt({ title, unit, series }) {
-  return `A compact orange illustrated sparkline of ${title} in ${unit} using these measured (time,value) samples: ${JSON.stringify(series)}. Use a tiny sports illustration integrated into the sparkline. No words, axes or labels.`;
+function artPrompt({ metric, title, unit, series, weekdays }) {
+  const values = series.map(([, v]) => v).join(",");
+  if (metric === "weekly_distance") {
+    const labels = Array.isArray(weekdays) && weekdays.length === series.length
+      ? weekdays.join(", ")
+      : "Mon, Tue, Wed, Thu, Fri, Sat, Sun";
+    return `Minimal vertical bar chart, 640x300, white background, single series color #FF5A1F, crisp #0A0A0A dark labels, light dotted gridlines. 7 daily bars for ${title} in ${unit} labeled exactly [${labels}] with exact values [${values}]. Clear legible Y-axis numbers, no title inside SVG, no y-axis title, no footnote.`;
+  }
+  const start = clockLabel(series[0][0]);
+  const end = clockLabel(series.at(-1)[0]);
+  const mid = series.length >= 3 ? clockLabel(series[Math.floor(series.length / 2)][0]) : null;
+  const xSpec = mid && mid !== start && mid !== end
+    ? `X axis: ONLY 3 well-spaced tick labels ("${start}", "${mid}", "${end}") — never label every point.`
+    : `X axis: ONLY 2 well-spaced tick labels ("${start}" and "${end}") — never label every point.`;
+  return `Minimal line chart, 640x300, white background, single series color #FF5A1F, no outline around the line, dot on the last value, crisp #0A0A0A dark labels, light dotted gridlines. Exact ${title} values in ${unit}: ${values}. ${xSpec} Clear legible Y-axis tick numbers. No title inside SVG, no y-axis title, no footnote.`;
 }
 
 export async function illustrateChart({ illustrationTurnId, ...chart }) {

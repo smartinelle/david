@@ -19,16 +19,27 @@ export function publicChart(chart) {
   return {...rest, plot: rest.plot || {...(rest.metric === 'session_plan' ? PLAN_PLOT : LINE_PLOT)}};
 }
 
+function recolorSvg(raw, previous, next) {
+  const clean = sanitizeSvg(raw);
+  if (!clean) return null;
+  if (previous === next) return clean;
+  const targets = previous === 'orange'
+    ? ['#ff5a1f', '#ea4b0a', '#f97316', '#ff6b35', '#e85d04', '#d9480f']
+    : [colors[previous]];
+  const pattern = new RegExp('((?:stroke|fill)=")(?:' + targets.join('|') + ')"', 'gi');
+  return clean.replace(pattern, '$1' + colors[next] + '"');
+}
+
 export function reviseChart(original, parentTurnId, {color, title} = {}) {
   const {illustrationTurnId, series, ...chart} = publicChart(original);
   const previous = Object.hasOwn(colors, chart.color) ? chart.color : 'orange';
   const next = Object.hasOwn(colors, color) ? color : previous;
-  const svg = sanitizeSvg(chart.svg);
+  const svg = recolorSvg(chart.svg, previous, next);
   if (!svg) return null;
+  const illustration = chart.illustration ? recolorSvg(chart.illustration, previous, next) : null;
   // Change only the data series' presentation attributes; geometry, axis
   // labels, sample ranges, and the original artwork stay with this snapshot.
-  const swatch = new RegExp('((?:stroke|fill)=")' + colors[previous] + '"', 'gi');
-  return {...chart, svg:svg.replace(swatch, '$1'+colors[next]+'"'), parentTurnId, color:next,
+  return {...chart, svg, ...(illustration ? {illustration} : {}), parentTurnId, color:next,
     title:typeof title === 'string' && title.trim() ? title.trim().slice(0,80) : chart.title};
 }
 
@@ -71,7 +82,7 @@ function timedBlocks(groups) {
   return blocks;
 }
 
-export function updatedPlan(turn) {
+export function updatedPlan(turn, sport = null) {
   const steps = Array.isArray(turn.planSteps) ? turn.planSteps.filter(s => typeof s === 'string' && s.trim()).slice(0,20).map(s => s.slice(0,250)) : [];
   const timed = timedBlocks(turn.planGroups);
   const groups = timed ? turn.planGroups : null;
@@ -79,7 +90,7 @@ export function updatedPlan(turn) {
   const seconds = blocks?.reduce((sum, block) => sum + block.seconds, 0);
   const minutes = seconds ? Math.max(1, Math.round(seconds / 60)) : turn.planMinutes;
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 180 || seconds > 10800) return null;
-  return {minutes, steps, ...(groups ? {groups} : {})};
+  return {minutes, steps, ...(groups ? {groups} : {}), ...(sport === 'ride' ? {sport: 'ride'} : {})};
 }
 
 export function samePlan(a, b) {
@@ -106,6 +117,7 @@ export function planTimeline(plan) {
     return '<rect x="'+x.toFixed(2)+'" y="'+(bottom-height)+'" width="'+(width*seconds/total).toFixed(2)+'" height="'+height+'" fill="'+(effort==='easy'?'#c2bcb1':'#ff5a1f')+'"/>';
   }).join('');
   return {title:'Session plan',metric:'session_plan',source:'plan',totalSeconds:total,
+    ...(plan.sport ? {sport: plan.sport} : {}),
     phases:blocks.map(({seconds, effort}) => ({seconds, effort})),subtitle:plan.steps.join(' · '),
     svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84">'+marks+'<text x="8" y="80" font-size="11">0</text><text x="312" y="80" text-anchor="end" font-size="11">'+endLabel+'</text></svg>',
     plot:{...PLAN_PLOT}, illustration:null};

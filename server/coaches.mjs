@@ -42,7 +42,7 @@ export const DEFAULT_COACHES = Object.freeze([
   {
     id: "gavid",
     name: "Gavid Doggins",
-    role: "Drill-Sergeant Endurance Coach",
+    role: "Stay hard",
     tagline: "Stay hard. Zero excuses.",
     cue: "Who's gonna carry the boats? You are. Shoes on.",
     hue: 24,
@@ -113,7 +113,7 @@ export const DEFAULT_COACHES = Object.freeze([
 // motion sets exist for the built-in coaches only. Generated coaches have a
 // white-background figure and no cutout; clients fall back to `figure`.
 const CUTOUT_COACHES = new Set(["david", "nia", "luca", "mei", "gavid"]);
-const MOTION_COACHES = new Set(["david", "nia", "luca", "mei"]);
+const MOTION_COACHES = new Set(["david"]);
 const BUILT_IN = DEFAULT_COACHES.map((coach) => Object.freeze({
   ...coach,
   ...(CUTOUT_COACHES.has(coach.id) ? { cutout: `assets/coaches/${coach.id}-cutout.png` } : {}),
@@ -229,14 +229,14 @@ export function customCoachRequest(input) {
 // The create flow only asks "How should they talk?", so the voice follows that
 // description. First match wins; an explicit voiceStyle still overrides it.
 const VIBE_VOICES = [
-  [/\b(gruff|bear|grizzl|growl|gravel|zero excuses|dry)\b/i, "gruff-bear"],
-  [/\b(gruff|tough|hard|drill|sergeant|zero excuses|no excuses|bear|grit|intense|loud|beast|savage|relentless|military)\b/i, "hype-sarge"],
-  [/\b(calm|zen|steady|chill|relaxed|trail|breathe|patient|easy)/i, "calm-steady"],
-  [/\b(data|numbers|analytic|nerd|precise|splits|science)/i, "crisp-analytical"],
-  [/\b(soft|gentle|kind|warm-hearted|caring|sweet|reassuring)/i, "gentle-flow"],
-  [/\b(brisk|strict|short sentences|blunt|no fluff|direct)/i, "firm-direct"],
-  [/\b(energ|hype|upbeat|bubbly|fun|cheer|excit|party)/i, "energetic-upbeat"],
-  [/\b(chatty|friend|buddy|conversational|storyteller)/i, "rich-close"],
+  [/\b(gruff|bear|grizzl|growl|gravel|zero excuses|dry|bär|berliner|schnauze|brummig|knurrig|trocken|keine ausreden)\b/i, "gruff-bear"],
+  [/\b(gruff|tough|hard|drill|sergeant|zero excuses|no excuses|bear|grit|intense|loud|beast|savage|relentless|military|hart|streng|intensiv|laut|gnadenlos)\b/i, "hype-sarge"],
+  [/\b(calm|zen|steady|chill|relaxed|trail|breathe|patient|easy|ruhig|entspannt|locker|gelassen|geduldig|atem)/i, "calm-steady"],
+  [/\b(data|numbers|analytic|nerd|precise|splits|science|daten|zahlen|analytisch|präzise|wissenschaft)/i, "crisp-analytical"],
+  [/\b(soft|gentle|kind|warm-hearted|caring|sweet|reassuring|sanft|freundlich|herzlich|einfühlsam|lieb)/i, "gentle-flow"],
+  [/\b(brisk|strict|short sentences|blunt|no fluff|direct|direkt|knapp|kurz|ohne schnickschnack)/i, "firm-direct"],
+  [/\b(energ|hype|upbeat|bubbly|fun|cheer|excit|party|motivier|mitreißend|fröhlich|aufgedreht|spaß)/i, "energetic-upbeat"],
+  [/\b(chatty|friend|buddy|conversational|storyteller|gesprächig|kumpel|freund)/i, "rich-close"],
 ];
 
 export function styleFromVibe(vibe) {
@@ -271,7 +271,7 @@ async function firstLine(name, vibe) {
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text:
             `You are ${name}, a running coach. How you talk: ${vibe}\n` +
-            "Write the very first thing you say to your runner when you meet them, in English, " +
+            "Write the very first thing you say to your runner when you meet them, in the same language as the vibe description above, " +
             "in your own voice: one or two short sentences, at most 70 characters, no emoji, no quotes, no name of the runner." }] }],
           generationConfig: { temperature: 0.9, maxOutputTokens: 60 },
         }),
@@ -387,11 +387,11 @@ async function sculptCoach(athlete, id, { name, vibe, appearance, voiceStyle, ph
 async function generateVinylCoachImage({ name, vibe, appearance, photo }) {
   if (!process.env.GEMINI_API_KEY) throw statusError(503, "Custom coaches are unavailable right now.");
   const styleReference = await readFile(davidReferenceFile);
-  // With a photo the person in it decides the look; otherwise the text does.
-  const look = appearance || (photo ? "the person in the photo, in running kit"
+  // With a photo the subject in it decides the look; otherwise the text does.
+  const look = appearance || (photo ? "the subject in the photo (person, animal, statue, or object), turned into a standing running coach figurine in running kit"
     : `Athletic running coach with distinctive sporty running kit reflecting a "${vibe}" vibe.`);
-  const prompt = `Single collectible satin-matte vinyl figurine (premium designer Funko-inspired running coach toy) in the exact same toy line, oversized squarish softly rounded head, expressive glossy eyes, smooth satin-matte vinyl material, compact athletic body proportions, and soft studio lighting as the STYLE REFERENCE figure. Take only the style from it, never its face, hair, skin or clothes.
-${photo ? "The figure portrays the person in the SUBJECT PHOTO and must be clearly recognisable as them: copy their hair colour, hair style and length, skin tone, eye colour, face shape, facial hair, glasses and any distinctive features exactly. Dress them in running kit. Ignore the photo's background, framing and pose.\n" : ""}Centered full-body front-facing standing pose with generous headroom and margin on a completely plain, seamless, evenly lit pure white (#FFFFFF) studio cyclorama background with only a faint contact shadow beneath the shoes, so the figure can be matted to a clean alpha cutout. Absolutely NO text, NO captions, NO track lines, NO borders, NO logos, NO packaging.
+  const prompt = `Single collectible satin-matte vinyl figurine (premium designer Funko-inspired running coach toy) in the exact same toy line, oversized squarish softly rounded head, expressive glossy eyes, smooth satin-matte vinyl material, compact athletic body proportions, and soft studio lighting as the STYLE REFERENCE figure. Take only the style from it, never its face, species, hair, skin or clothes.
+${photo ? "The figure portrays the exact subject in the SUBJECT PHOTO — whether it is a person, an animal, a statue, a character, or an object — and must be clearly recognisable as that exact subject. NEVER turn an animal, statue, or object into a human! Preserve its exact species, form, material/texture, colours, silhouette, and distinctive features (or for a person: hair, skin tone, face shape, facial hair, glasses). Dress the figure in running kit (shoes, shorts/singlet or headband) that fits its body. Ignore the photo's background, framing and pose.\n" : ""}Centered full-body front-facing standing pose with generous headroom and margin on a completely plain, seamless, evenly lit pure white (#FFFFFF) studio cyclorama background with only a faint contact shadow beneath the shoes, so the figure can be matted to a clean alpha cutout. Absolutely NO text, NO captions, NO track lines, NO borders, NO logos, NO packaging.
 New original running coach character named ${name}: ${look}
 Personality & posture vibe: ${vibe}.`;
   // Label each image so the model can't mix up style and subject.
@@ -399,7 +399,7 @@ Personality & posture vibe: ${vibe}.`;
     { text: "STYLE REFERENCE (toy line, material and lighting only):" },
     { inlineData: { mimeType: "image/jpeg", data: styleReference.toString("base64") } },
     ...(photo ? [
-      { text: "SUBJECT PHOTO (the person to portray):" },
+      { text: "SUBJECT PHOTO (the exact person, animal, statue, or object to portray):" },
       { inlineData: { mimeType: photo.mimeType, data: photo.data } },
     ] : []),
     { text: prompt },
