@@ -396,10 +396,9 @@ function nativeVoiceSession(bridge, options) {
   const { onState, onError, sport, chatStartedAt, onSavedTurn, onUserSpeech } = options;
   let activeCoach = null;
   window.addEventListener("david-voice", ({ detail }) => {
-    if (detail.type === "state") {
-      if (detail.state === "off") activeCoach = null;
-      onState(detail.state);
-    }
+    // activeCoach stays set after the native side reports "off": stopping an idle
+    // native session is harmless, missing a restart that is still connecting is not.
+    if (detail.type === "state") onState(detail.state);
     if (detail.type === "speech") {
       onUserSpeech?.();
       // Keep the native session on the current chat and sport.

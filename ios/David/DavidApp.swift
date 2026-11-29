@@ -102,11 +102,15 @@ final class CoachController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if webView.url?.path == "/api/access" { liveVoice.signedOut() }
     }
 
+    /// Same origin as the configured backend. An explicit :443 and no port are the same origin.
     private func isBackend(_ url: URL?) -> Bool {
-        guard let url, let backend else { return false }
-        return url.scheme == "https" && url.host == backend.host && url.port == backend.port
+        guard let url, let backend, url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(), host == backend.host?.lowercased() else { return false }
+        return (url.port ?? 443) == (backend.port ?? 443)
     }
 
+    /// Every page of the backend may load in the web view, including the sign-in page
+    /// (/api/access) the page opens after a 401 and the form post back to it.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         decisionHandler(isBackend(action.request.url) ? .allow : .cancel)
