@@ -4,7 +4,12 @@ import { applySecurityHeaders, checkFailedAttempts } from "../server/security.mj
 export default function access(req, res) {
   applySecurityHeaders(res, { isHttps: true, isApi: false });
   res.setHeader("Cache-Control", "private, no-store");
-  if (!sameOrigin(req)) return res.status(403).json(ORIGIN_MISMATCH);
+  // Opening the sign-in page from a link elsewhere (chat, mail, another site) is a
+  // cross-site navigation and must show the form. Only the code submission can
+  // change state, so only POST needs the same-origin check.
+  if (req.method === "POST" && !sameOrigin(req)) {
+    return res.status(403).json(ORIGIN_MISMATCH);
+  }
   if (authenticated(req)) return res.redirect(303, "/coach.html");
   let error = "";
   let status = 200;
