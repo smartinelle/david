@@ -1604,6 +1604,7 @@
     );
   }
   const library = $("scene-library");
+  const plainScene = "plain";
   let libraryWorkoutId = null;
   async function openSceneLibrary() {
     showError("");
@@ -1618,14 +1619,17 @@
         button.type = "button";
         button.dataset.scene = scene.id;
         button.setAttribute("aria-pressed", String(scene.id === selected));
-        const image = new Image();
-        image.src = "assets/workout-scenes/" + scene.id + ".webp?v=2";
-        image.alt = "";
+        if (scene.id !== plainScene) {
+          const image = new Image();
+          image.src = "assets/workout-scenes/" + scene.id + ".webp?v=2";
+          image.alt = "";
+          button.append(image);
+        }
         const title = document.createElement("strong");
         title.textContent = scene.title;
         const caption = document.createElement("span");
         caption.textContent = scene.caption;
-        button.append(image, title, caption);
+        button.append(title, caption);
         return button;
       });
       $("scene-options").replaceChildren(...cards);
@@ -1652,7 +1656,9 @@
     const data = records.data;
     const recap = data?.workout?.status === "finished" && data.workout.changed >= chatStartedAt ? data.workout : null;
     const displayedWorkout = w || recap;
-    const scene = displayedWorkout?.scene || data?.sceneCatalog?.find(item => item.id === data.nextScene) || data?.sceneCatalog?.[0];
+    const scene = displayedWorkout?.scene
+      || data?.sceneCatalog?.find(item => item.id === data.nextScene)
+      || data?.sceneCatalog?.find(item => item.id !== plainScene);
     const chart = data?.planChart || pinnedChart;
     const seconds = elapsed(displayedWorkout);
     const cursor = $("critical-graph").querySelector("[data-plan-duration]");
@@ -1661,7 +1667,8 @@
       cursor.setAttribute("transform", "translate(" + x.toFixed(2) + " 0)");
       cursor.setAttribute("visibility", displayedWorkout ? "visible" : "hidden");
     }
-    const phase = updateWorld(scene?.id, chart, seconds, w?.status === "active", Boolean(w), clock);
+    const plain = scene?.id === plainScene || (!w && data?.nextScene === plainScene);
+    const phase = updateWorld(plain ? null : scene?.id, chart, seconds, w?.status === "active", Boolean(w), clock);
     figure.hidden = phase === null;
     if (phase === null) return;
     if ($("scene-title").textContent !== scene.title) $("scene-title").textContent = scene.title;
@@ -1707,7 +1714,7 @@
     renderWorkoutHistory(data.workoutHistory);
     renderWorkoutScene(workout);
     const scene = workout?.scene;
-    $("track-map").dataset.scene = scene?.id || "";
+    $("track-map").dataset.scene = scene?.id === plainScene ? "" : scene?.id || "";
     $("scene-pin-mark").textContent = { kebab:"🥙", club:"🪩" }[scene?.id] || "";
     $("profile-scene-name").textContent = scene?.title || data.sceneCatalog?.find(item => item.id === data.nextScene)?.title || "Assigned at start";
     const hr = sensor.native ? sensor.latestHr : workout?.status === "active" && w.latestHr;

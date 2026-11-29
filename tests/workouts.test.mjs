@@ -171,7 +171,7 @@ test("a workout keeps its scene until a runner asks to change it", { skip: !proc
   const athlete = randomUUID(), id = randomUUID();
   await changeWorkout(athlete, { action: "start", id, sport: "run" });
   const original = (await stateFor(athlete)).workout;
-  assert.deepEqual((await stateFor(athlete)).sceneCatalog.map(s => s.id), ["kebab", "club"]);
+  assert.deepEqual((await stateFor(athlete)).sceneCatalog.map(s => s.id), ["plain", "kebab", "club"]);
   assert.ok(["kebab", "club"].includes(original.scene.id));
   const request = { turnId: randomUUID(), coach: "mei", text: "Show me a different image." };
   const [answer, retry] = await Promise.all([coachTurn(request, athlete), coachTurn(request, athlete)]);
@@ -201,6 +201,21 @@ test("a workout keeps its scene until a runner asks to change it", { skip: !proc
   assert.equal((await stateFor(athlete)).workout.scene.title, "On the list?");
   await assert.rejects(changeWorkout(athlete, { action:"scene", id:null, scene:"club" }), {status:409});
   await assert.rejects(changeWorkout(athlete, { action:"scene", id:ride.id, scene:"tide" }), {status:400});
+  const plain = await coachTurn({ ...request, turnId: randomUUID(), text: "Show me just the workout chart" }, athlete);
+  assert.equal(plain.workoutScene.id, "plain");
+  const plainRide = (await stateFor(athlete)).workout;
+  assert.equal(plainRide.scene.id, "plain");
+  await changeWorkout(athlete, { id:ride.id, action:"finish", expectedChanged:plainRide.changed });
+  const nextRun = randomUUID();
+  await changeWorkout(athlete, { id:nextRun, action:"start", sport:"run" });
+  const nextState = await stateFor(athlete);
+  assert.equal(nextState.nextScene, "plain");
+  assert.equal(nextState.workout.scene.id, "plain");
+  assert.equal(nextState.planChart.totalSeconds, 480);
+  await changeWorkout(athlete, { action:"scene", id:nextRun, scene:"kebab" });
+  const reenabled = await stateFor(athlete);
+  assert.equal(reenabled.workout.scene.id, "kebab");
+  assert.equal(reenabled.nextScene, null);
 });
 
 test("scene artwork uses the reference, reuses a saved vector, and supports a text-only provider", {skip: !process.env.DAVID_TEST_DATABASE_URL}, async t => {

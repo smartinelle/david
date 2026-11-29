@@ -1735,6 +1735,7 @@ button:disabled {
 #scene-options img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 10px; }
 #scene-options strong { font-size: 15px; margin: 7px 5px 2px; }
 #scene-options span { font-size: 12px; margin-inline: 5px; color: var(--color-ink-secondary); }
+#scene-options button[data-scene="plain"] { grid-column: 1 / -1; padding: 5px 32px 12px 9px; background: var(--color-surface); }
 #track-map[data-scene="kebab"] { --route-ink: #ab3714; }
 #track-map[data-scene="club"] { --route-ink: #663c90; }
 #track-map[data-scene]:not([data-scene=""]) #track-path { stroke: var(--route-ink); stroke-linejoin: round; stroke-linecap: round; }

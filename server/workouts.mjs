@@ -1,5 +1,5 @@
 import pg from "pg";
-import { availableScene, chooseScene, sceneCatalog, sceneTitles, workoutScene } from "./workout-scenes.mjs";
+import { availableScene, chooseScene, plainScene, sceneCatalog, sceneTitles, workoutScene } from "./workout-scenes.mjs";
 import {planTimeline} from "./chart-library.mjs";
 import { createHash } from "node:crypto";
 
@@ -273,24 +273,29 @@ async function setWorkoutScene(c, athlete, workoutId, request) {
   const { rows } = await c.query("SELECT id,scene FROM david_workouts WHERE athlete=$1 AND status<>'finished'", [athlete]);
   const current = rows[0];
   if ((current?.id ?? null) !== workoutId) throw problem(409, "Your workout changed. Open the library again.");
+  if (request === plainScene || (!current && request !== "shuffle")) {
+    await c.query("INSERT INTO david_next_scene(athlete,scene) VALUES($1,$2) ON CONFLICT(athlete) DO UPDATE SET scene=excluded.scene", [athlete, request]);
+  } else {
+    await c.query("DELETE FROM david_next_scene WHERE athlete=$1 AND (scene=$2 OR $3)", [athlete, plainScene, !current]);
+  }
   if (current) {
     current.scene = request === "shuffle" ? chooseScene(workoutScene(current).id) : request;
     await c.query("UPDATE david_workouts SET scene=$3 WHERE athlete=$1 AND id=$2", [athlete, current.id, current.scene]);
     return { workoutScene: workoutScene(current) };
   }
-  if (request === "shuffle") {
-    await c.query("DELETE FROM david_next_scene WHERE athlete=$1", [athlete]);
-    return { nextScene: null };
-  }
-  await c.query("INSERT INTO david_next_scene(athlete,scene) VALUES($1,$2) ON CONFLICT(athlete) DO UPDATE SET scene=excluded.scene", [athlete, request]);
-  return { nextScene: request };
+  return { nextScene: request === "shuffle" ? null : request };
 }
 
 async function insertWorkout(c, athlete, id, sport, plan) {
-  const preference = await c.query("DELETE FROM david_next_scene WHERE athlete=$1 RETURNING scene", [athlete]);
+  const preference = await c.query("SELECT scene FROM david_next_scene WHERE athlete=$1", [athlete]);
+  const scene = availableScene(preference.rows[0]?.scene);
+  // The no-scene preference persists. A themed choice is for the next workout.
+  if (preference.rowCount && scene !== plainScene) {
+    await c.query("DELETE FROM david_next_scene WHERE athlete=$1", [athlete]);
+  }
   const { rows } = await c.query(
     "INSERT INTO david_workouts(athlete,id,sport,plan,scene) VALUES($1,$2,$3,$4,$5) RETURNING id,sport,changed,status,scene",
-    [athlete, id, sport, plan, availableScene(preference.rows[0]?.scene) || chooseScene()],
+    [athlete, id, sport, plan, scene || chooseScene()],
   );
   return rows[0];
 }

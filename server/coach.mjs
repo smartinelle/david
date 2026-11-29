@@ -3,7 +3,7 @@ import { getCoach, listCoaches, rosterFor } from "./coaches.mjs";
 import { rideChart, illustrateChart } from "./ride-chart.mjs";
 import { stateFor, chartCatalog, saveTurn, saveChart, cachedTurn, thin } from "./workouts.mjs";
 import {chartColors, planTimeline, samePlan, updatedPlan, reviseChart} from "./chart-library.mjs";
-import { sceneCommand, sceneTitles } from "./workout-scenes.mjs";
+import { plainScene, sceneCommand, sceneTitles } from "./workout-scenes.mjs";
 import { randomUUID } from "node:crypto";
 import { resolveVoice } from "./gradium.mjs";
 
@@ -62,7 +62,7 @@ const schema = {
     },
     sceneRequest: {
       type: "STRING", enum: ["none","shuffle", ...Object.keys(sceneTitles)],
-      description: "Change the current workout scene only if the athlete asks. Another/random image means shuffle. The scene catalog is in athlete data. Kebab/döner means kebab, Berghain/club queue means club. Choose for the next workout if none is open. For an unavailable scene, offer the available choices. Requests about graph data, color, routes or workout changes alone leave the scene alone.",
+      description: "Change the current workout scene only if the athlete asks. Another/random image means shuffle. Asking to turn off the scene or see only the workout chart means plain. The scene catalog is in athlete data. Kebab/döner means kebab, Berghain/club queue means club. Choose for the next workout if none is open. For an unavailable scene, offer the available choices. Requests about graph data, color, routes or workout changes alone leave the scene alone.",
     },
     routeRequested: {
       type: "BOOLEAN",
@@ -170,7 +170,7 @@ export async function coachTurn(input, athlete) {
   }
 
   if (input.action === "scene_art") {
-    if (typeof input.scene !== "string" || !Object.hasOwn(sceneTitles, input.scene)) throw new CoachError(400, "Unknown workout theme.");
+    if (typeof input.scene !== "string" || input.scene === plainScene || !Object.hasOwn(sceneTitles, input.scene)) throw new CoachError(400, "Unknown workout theme.");
     const svg = await sceneArt(input.scene);
     return {scene:input.scene, svg, source:svg ? "espresso" : "template"};
   }
@@ -272,6 +272,7 @@ export async function coachTurn(input, athlete) {
   const openWorkout = w && w.status !== "finished";
   const requestedScene = sceneCommand(text);
   const readout = requestedScene === "shuffle" ? (openWorkout ? "Here’s a different scene." : "I’ll surprise you when you start.")
+    : requestedScene === plainScene ? "I’ll show the standard workout chart."
     : requestedScene ? (openWorkout ? "Here’s " : "Your next workout gets ") + sceneTitles[requestedScene]
     : quickReadout(text, context.live);
   if (readout) {
