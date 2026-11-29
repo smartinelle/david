@@ -271,7 +271,7 @@
       const what = last.sport === "ride" ? "Last ride" : "Last run";
       if (day) parts.push(what + " " + day);
       if (last.distanceM >= 50) parts.push(km(last.distanceM) + " km");
-      else if (Number.isFinite(last.elapsedSeconds) && last.elapsedSeconds > 0) parts.push(clock(last.elapsedSeconds));
+      else if (last.elapsedSeconds >= 60) parts.push(clock(last.elapsedSeconds));
     }
     const week = (data?.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
     if (week > 0 && (!last || week - (last.distanceM || 0) / 1000 > 0.05)) parts.push(week.toFixed(1) + " km this week");
@@ -1189,7 +1189,7 @@
     parts.push(clock(elapsedSeconds(w)));
     card.meta.textContent = parts.join(" · ");
     const points = trackPoints(w, sensor);
-    card.svg.hidden = points.length < 2;
+    card.svg.toggleAttribute("hidden", points.length < 2); // SVG elements have no .hidden property
     if (points.length >= 2) {
       const lats = points.map((p) => p[0]);
       const lons = points.map((p) => p[1]);
@@ -1277,9 +1277,10 @@
     const ride = w.sport === "ride";
     const speed = speedReading(w, sensor);
     renderLiveClock();
-    $("live-hero").textContent = ride
-      ? (speed != null ? (speed * 3.6).toFixed(1) : "—")
-      : (speed != null && speed > 0.3 ? pace(Math.round(1000 / speed)) : "—");
+    // No reading yet: a dim placeholder in the numeral's own shape, never a number.
+    const reading = ride ? speed != null : speed != null && speed > 0.3;
+    $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
+    $("live-hero").classList.toggle("is-empty", !reading);
     $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
     $("live-hr-cell").hidden = !liveHr;
     $("live-hr").textContent = liveHr || "";

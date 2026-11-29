@@ -523,6 +523,7 @@ dialog::backdrop {
 .metric-hero {
   display: block; font: 700 96px/96px var(--font-rounded); letter-spacing: -0.02em;
 }
+.metric-hero.is-empty { color: #48484a; }
 .metric-label { display: block; margin-top: 4px; color: var(--v3-workout-ink-2); font-size: 13px; line-height: 16px; font-weight: 500; }
 .live-secondary { display: flex; gap: 32px; margin-top: 20px; }
 .metric-2 { display: block; font: 700 34px/38px var(--font-rounded); letter-spacing: -0.02em; }
