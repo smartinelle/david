@@ -25,7 +25,9 @@
       const svg = new DOMParser().parseFromString(chart.svg, "image/svg+xml");
       const bars = [...svg.querySelectorAll("svg > rect")];
       phases = bars.map((bar, i) => {
-        const timeAt = x => Math.round((x - 8) / 304 * chart.totalSeconds);
+        const left = Number.isFinite(chart.plot?.left) ? chart.plot.left : 8;
+        const width = Number.isFinite(chart.plot?.right) ? chart.plot.right - left : 304;
+        const timeAt = x => Math.round((x - left) / width * chart.totalSeconds);
         const start = timeAt(Number(bar.getAttribute("x")));
         const end = i === bars.length - 1 ? chart.totalSeconds : timeAt(Number(bars[i + 1].getAttribute("x")));
         return {seconds: end - start, effort: effortHeights[bar.getAttribute("height")]};
