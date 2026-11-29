@@ -30,7 +30,18 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
     private var state = "off"
     private var lastError: String?
     private var pending: [[String: Any]] = []
-    private var listeningDuringPlayback: Bool { player?.isPlaying == true && echoCancelled }
+    private var firstWordAt: Date?
+    private var flushTimeout: Task<Void, Never>?
+    /// Turn-taking matches the web page: half duplex. The runner is not heard while the
+    /// coach thinks or speaks, so a speaker (or a phone without echo cancellation)
+    /// never makes the coach answer its own voice. Listening resumes after playback.
+    private var listeningDuringPlayback: Bool { false }
+    /// Same thresholds as public/voice.js.
+    private enum Turn {
+        static let endOfTurn = 0.6
+        static let flushTimeout: UInt64 = 2_500_000_000
+        static let maxUtterance: TimeInterval = 40
+    }
 
     override init() {
         super.init()
@@ -183,20 +194,51 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
         case "error": throw failure("Voice recognition stopped. Tap the mic to reconnect.")
         case "text":
             guard let text = msg["text"] as? String, !text.isEmpty, state == "listen" || listeningDuringPlayback else { return }
-            if listeningDuringPlayback { player?.stop(); player = nil; setState("listen") }
-            if words.isEmpty { emit(["type":"speech"]) }
+            if words.isEmpty { emit(["type":"speech"]); firstWordAt = Date() }
             words.append(text)
         case "step":
-            guard state == "listen", !words.isEmpty, !awaitingFlush, let vad = msg["vad"] as? [[String: Any]],
-                  vad.count > 2, (vad[2]["inactivity_prob"] as? Double ?? 0) > 0.65 else { return }
+            guard state == "listen", !words.isEmpty, !awaitingFlush, let vad = msg["vad"] as? [[String: Any]] else { return }
+            let horizon = vad.count > 2 ? vad[2] : vad.last
+            let ended = (horizon?["inactivity_prob"] as? Double ?? 0) > Turn.endOfTurn
+            let tooLong = firstWordAt.map { Date().timeIntervalSince($0) > Turn.maxUtterance } ?? false
+            guard ended || tooLong else { return }
             awaitingFlush = true
             flushID += 1
+            let sent = flushID
+            // If the recognizer never confirms the flush, answer what was heard anyway.
+            flushTimeout?.cancel()
+            flushTimeout = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: Turn.flushTimeout)
+                guard let self, !Task.isCancelled, id == self.generation, self.awaitingFlush, self.flushID == sent else { return }
+                await self.answer(id: id)
+            }
             try await socket?.send(.string(try encode(["type":"flush","flush_id":flushID])))
         case "flushed":
             guard awaitingFlush, msg["flush_id"] as? Int == flushID else { return }
-            awaitingFlush = false
-            let transcript = words.joined(separator: " ")
-            words = []
+            await answer(id: id)
+        default: break
+        }
+    }
+
+    /// The runner finished a turn: send it to the coach, show it, speak the reply, listen again.
+    /// Only a lost sign-in or connection ends the session; a failed answer or failed speech
+    /// is reported and the session keeps listening.
+    private func answer(id: UUID) async {
+        flushTimeout?.cancel(); flushTimeout = nil
+        awaitingFlush = false
+        firstWordAt = nil
+        let transcript = words.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        words = []
+        // Punctuation or noise only: no empty turn.
+        guard transcript.rangeOfCharacter(from: .alphanumerics) != nil else { return }
+        do {
+            try await reply(to: String(transcript.prefix(1500)), id: id)
+        } catch {
+            if id == generation { stop(runnerMessage(for: error)) }
+        }
+    }
+
+    private func reply(to transcript: String, id: UUID) async throws {
             setState("reply")
             // Include samples journaled since the web view went to sleep.
             if let sensors, let batch = sensors.voiceSamples() {
@@ -228,23 +270,34 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
                 return
             }
             guard id == generation else { return }
-            let turn = try json(answer)
-            guard let reply = turn["reply"] as? String else { throw failure("David couldn't answer just now. Tap the mic to try again.") }
+            guard let turn = try? json(answer), let reply = turn["reply"] as? String else {
+                emit(["type":"error","message":"David couldn't answer just now. Try again."])
+                setState("listen")
+                return
+            }
             if let record = turn["startedWorkout"] as? [String:Any] { sensors?.startFromVoice(record) }
             var event: [String:Any] = ["type":"turn","id":turnID,"message":transcript,"answer":turn,"coach":turnCoach]
             if let chatStartedAt { event["chatStartedAt"] = chatStartedAt }
             pending.append(event)
             emit(event)
             let voiceCoach = (turn["coachId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? turnCoach
-            let audio = try await request("api/tts", ["text":reply, "voiceId":turn["voiceId"] ?? "", "style":turn["voiceStyle"] ?? "", "coach":voiceCoach, "format":"wav"], timeout: Timeout.speech)
-            guard id == generation else { return }
-            let sound = try AVAudioPlayer(data: audio)
-            player = sound
-            sound.delegate = self
-            guard sound.play() else { throw failure("Couldn’t play the reply. Tap the mic to try again.") }
-            setState("speaking")
-        default: break
-        }
+            do {
+                let audio = try await request("api/tts", ["text":reply, "voiceId":turn["voiceId"] ?? "", "style":turn["voiceStyle"] ?? "", "coach":voiceCoach, "format":"wav"], timeout: Timeout.speech)
+                guard id == generation else { return }
+                let sound = try AVAudioPlayer(data: audio)
+                player = sound
+                sound.delegate = self
+                guard sound.play() else { throw failure("Couldn’t play the reply.") }
+                setState("speaking")
+            } catch let failed as RequestFailure where failed.status == 401 {
+                throw failed
+            } catch {
+                // The reply is already on screen; keep the conversation going without its audio.
+                guard id == generation else { return }
+                player = nil
+                emit(["type":"error","message":"Couldn’t play the reply."])
+                setState("listen")
+            }
     }
 
     func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
@@ -342,6 +395,8 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
         generation = UUID()
         job?.cancel(); job = nil
         setupTimeout?.cancel(); setupTimeout = nil
+        flushTimeout?.cancel(); flushTimeout = nil
+        firstWordAt = nil
         socket?.cancel(with: .goingAway, reason: nil); socket = nil
         engine?.stop()
         engine = nil
