@@ -1,67 +1,17 @@
 import { savedPersonas, storePersona } from "./workouts.mjs";
-import { execFile } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { resolveVoice, VOICE_STYLES } from "./gradium.mjs";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
-const execFileAsync = promisify(execFile);
-
-const repoRoot = new URL("../", import.meta.url);
-const coachesAssetDir = new URL("public/assets/coaches/", repoRoot);
-const coachesAssetDirPath = path.resolve(fileURLToPath(coachesAssetDir));
-const storeFile = new URL(".local/custom-coaches.json", repoRoot);
-const davidReferenceFile = new URL("public/assets/coaches/david-figure.jpg", repoRoot);
+// The David figure is the style reference for every generated coach.
+const davidReferenceFile = new URL("../public/assets/coaches/david-figure.jpg", import.meta.url);
 
 export const MAX_CUSTOM_COACHES = 20;
 const ALLOWED_IMAGE_MIMES = new Set(["image/jpeg", "image/png", "image/webp"]);
-const SAFE_COACH_ID_RE = /^[a-z0-9-]+$/;
-const SAFE_CUSTOM_BASENAME_RE = /^custom-[a-z0-9-]+$/;
-const SAFE_COACH_IMAGE_PATH_RE = /^assets\/coaches\/[a-z0-9-]+\.(?:jpg|jpeg|png|webp)$/i;
-const SAFE_DATA_IMAGE_URI_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
-const SAFE_REACTION_PATH_RE = /^assets\/coaches\/[a-z0-9-]+\.(?:mp4|webm|mov|jpg|jpeg|png|webp)$/i;
-const SAFE_VOICE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const MAX_IMAGE_BYTES = 15_000_000;
-const MAX_VIDEO_BYTES = 25_000_000;
 
 function statusError(status, message) {
-  const err = new Error(message);
-  err.status = status;
-  return err;
-}
-
-function resolveContainedAssetPath(filename) {
-  if (
-    typeof filename !== "string" ||
-    !filename ||
-    filename.includes("\0") ||
-    filename.includes("/") ||
-    filename.includes("\\") ||
-    filename.includes("..")
-  ) {
-    throw statusError(400, "Invalid coach asset filename.");
-  }
-  const resolved = path.resolve(coachesAssetDirPath, filename);
-  if (!resolved.startsWith(coachesAssetDirPath + path.sep)) {
-    throw statusError(400, "Coach asset path escapes asset directory.");
-  }
-  return resolved;
-}
-
-function isSafeImageRef(value) {
-  return (
-    typeof value === "string" &&
-    (SAFE_COACH_IMAGE_PATH_RE.test(value) || SAFE_DATA_IMAGE_URI_RE.test(value))
-  );
-}
-
-function clampHue(value, fallback) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    return Math.max(0, Math.min(360, Math.round(value)));
-  }
-  return Math.max(0, Math.min(360, Math.round(fallback)));
+  return Object.assign(new Error(message), { status });
 }
 
 export const DEFAULT_COACHES = Object.freeze([
@@ -159,87 +109,19 @@ export const DEFAULT_COACHES = Object.freeze([
   },
 ]);
 
-let customCoaches = loadCustomCoachesSync();
-
-function sanitizeLoadedCoach(c) {
-  if (!c || typeof c !== "object") return null;
-  if (typeof c.id !== "string" || !SAFE_COACH_ID_RE.test(c.id)) return null;
-  if (typeof c.name !== "string" || !c.name.trim()) return null;
-  if (!isSafeImageRef(c.face) || !isSafeImageRef(c.figure)) return null;
-  const safeReactions = {};
-  if (c.reactions && typeof c.reactions === "object" && !Array.isArray(c.reactions)) {
-    for (const [k, v] of Object.entries(c.reactions)) {
-      if (
-        /^[a-zA-Z0-9_-]{1,32}$/.test(k) &&
-        typeof v === "string" &&
-        SAFE_REACTION_PATH_RE.test(v)
-      ) {
-        safeReactions[k] = v;
-      }
-    }
-  }
-  const cleanVoiceId =
-    typeof c.gradiumVoiceId === "string" && SAFE_VOICE_ID_RE.test(c.gradiumVoiceId.trim())
-      ? c.gradiumVoiceId.trim()
-      : undefined;
-  return {
-    ...c,
-    id: c.id,
-    name: c.name.trim().slice(0, 40),
-    hue: clampHue(c.hue, pickHue(c.name, c.tagline || "")),
-    ...(cleanVoiceId ? { gradiumVoiceId: cleanVoiceId } : { gradiumVoiceId: undefined }),
-    face: c.face,
-    figure: c.figure,
-    reactions: safeReactions,
-    custom: true,
-  };
-}
-
-function loadCustomCoachesSync() {
-  try {
-    if (!existsSync(storeFile)) return [];
-    const raw = readFileSync(storeFile, "utf8");
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const valid = [];
-    for (const item of parsed) {
-      const cleaned = sanitizeLoadedCoach(item);
-      if (cleaned) {
-        if (cleaned.gradiumVoiceId === undefined) delete cleaned.gradiumVoiceId;
-        valid.push(cleaned);
-        if (valid.length >= MAX_CUSTOM_COACHES) break;
-      }
-    }
-    return valid;
-  } catch {
-    return [];
-  }
-}
-
-async function persistCustomCoaches() {
-  try {
-    await mkdir(new URL(".local/", repoRoot), { recursive: true });
-    await writeFile(storeFile, JSON.stringify(customCoaches, null, 2) + "\n", "utf8");
-  } catch {
-    // Allow read-only serverless runtimes to continue using in-memory store
-  }
-}
+// Transparent full-body cutouts (public/assets/coaches/<id>-cutout.png) and
+// motion sets exist for the built-in coaches only. Generated coaches have a
+// white-background figure and no cutout; clients fall back to `figure`.
+const CUTOUT_COACHES = new Set(["david", "nia", "luca", "mei", "gavid"]);
+const MOTION_COACHES = new Set(["david", "nia", "luca", "mei"]);
+const BUILT_IN = DEFAULT_COACHES.map((coach) => Object.freeze({
+  ...coach,
+  ...(CUTOUT_COACHES.has(coach.id) ? { cutout: `assets/coaches/${coach.id}-cutout.png` } : {}),
+  motion: MOTION_COACHES.has(coach.id),
+}));
 
 function cloneCoach(coach) {
-  return {
-    ...coach,
-    reactions: { ...(coach.reactions || {}) },
-  };
-}
-
-function slugify(text) {
-  const base = String(text || "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 20);
-  return base || "coach";
+  return { ...coach, reactions: { ...(coach.reactions || {}) } };
 }
 
 function pickHue(name, vibe) {
@@ -254,294 +136,240 @@ function pickHue(name, vibe) {
 }
 
 export function listCoaches() {
-  return [...DEFAULT_COACHES, ...customCoaches].map(cloneCoach);
+  return BUILT_IN.map(cloneCoach);
 }
 
+// Built-in coaches plus the athlete's own, which live in Postgres.
 export async function rosterFor(athlete) {
   if (!athlete || !process.env.DATABASE_URL) return listCoaches();
-  return [...listCoaches(), ...await savedPersonas(athlete)];
+  const own = (await savedPersonas(athlete)).map((coach) => ({ motion: false, ...coach, custom: true }));
+  return [...listCoaches(), ...own];
 }
+
+// Older clients still send the first roster's ids.
+export const LEGACY_COACH_IDS = Object.freeze({
+  steady: "luca",
+  spark: "nia",
+  sarge: "gavid",
+  lab: "mei",
+});
 
 export function getCoach(idOrName) {
   if (typeof idOrName !== "string" || !idOrName.trim()) return null;
   const key = idOrName.trim().toLowerCase();
-  const all = [...DEFAULT_COACHES, ...customCoaches];
-  const match = all.find(
-    (c) => c.id.toLowerCase() === key || c.name.toLowerCase() === key,
-  );
+  const match = BUILT_IN.find((c) => c.id === key || c.name.toLowerCase() === key);
   return match ? cloneCoach(match) : null;
 }
 
-async function saveGeneratedImage(baseFilename, mimeType, buffer) {
-  if (typeof baseFilename !== "string" || !SAFE_CUSTOM_BASENAME_RE.test(baseFilename)) {
-    throw statusError(400, "Invalid custom coach asset filename.");
-  }
-  if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
-    throw statusError(502, "Unsupported image type returned by generator.");
-  }
-  await mkdir(coachesAssetDirPath, { recursive: true });
-  const targetJpgPath = resolveContainedAssetPath(`${baseFilename}.jpg`);
-  if (mimeType === "image/jpeg") {
-    await writeFile(targetJpgPath, buffer);
-    return `assets/coaches/${baseFilename}.jpg`;
-  }
-  const ext = mimeType === "image/webp" ? "webp" : "png";
-  const tmpPath = resolveContainedAssetPath(`${baseFilename}.tmp.${ext}`);
-  await writeFile(tmpPath, buffer);
-  try {
-    await execFileAsync("sips", [
-      "-s",
-      "format",
-      "jpeg",
-      "-s",
-      "formatOptions",
-      "90",
-      tmpPath,
-      "--out",
-      targetJpgPath,
-    ]);
-    await unlink(tmpPath).catch(() => {});
-    return `assets/coaches/${baseFilename}.jpg`;
-  } catch {
-    // Fallback on non-macOS environments (e.g. Linux): keep native extension
-    const fallbackPath = resolveContainedAssetPath(`${baseFilename}.${ext}`);
-    await writeFile(fallbackPath, buffer);
-    await unlink(tmpPath).catch(() => {});
-    return `assets/coaches/${baseFilename}.${ext}`;
-  }
+// Resolve a coach id (built-in, legacy alias or this athlete's own coach).
+// Returns null when the coach does not exist (any more).
+export async function findCoach(athlete, coachId) {
+  if (typeof coachId !== "string" || !coachId.trim()) return null;
+  const key = coachId.trim().toLowerCase();
+  const builtIn = getCoach(LEGACY_COACH_IDS[key] || key);
+  if (builtIn) return builtIn;
+  return (await rosterFor(athlete)).find((c) => c.id === coachId.trim()) || null;
 }
 
-async function generateVinylCoachImage({ id, name, vibe, appearance, database }) {
-  if (!process.env.GEMINI_API_KEY) {
-    throw statusError(503, "Set GEMINI_API_KEY to generate custom coach figures.");
-  }
-  if (typeof id !== "string" || !SAFE_COACH_ID_RE.test(id)) {
-    throw statusError(400, "Invalid custom coach ID.");
-  }
-  const refBytes = await readFile(davidReferenceFile);
-  const appearanceText =
-    typeof appearance === "string" && appearance.trim()
-      ? appearance.trim().slice(0, 400)
-      : `Athletic running coach with distinctive sporty running kit reflecting a "${vibe}" vibe.`;
+// ---------------------------------------------------------------------------
+// Custom coaches: POST starts a background sculpt and answers right away; the
+// client polls coachJob() until the figure is ready. Pending jobs live in
+// memory (one server machine); the finished coach is stored in Postgres.
 
-  const prompt = `Single collectible satin-matte vinyl figurine (premium designer Funko-inspired running coach toy) in the exact same toy line, oversized squarish softly rounded head, expressive glossy eyes, smooth satin-matte vinyl material, compact athletic body proportions, and soft studio lighting as the attached reference figure.
-Centered full-body front-facing standing pose with generous headroom and margin on a completely plain, seamless, evenly lit pure white (#FFFFFF) studio cyclorama background with only a faint contact shadow beneath the shoes, so the figure can be matted to a clean alpha cutout. Absolutely NO text, NO captions, NO track lines, NO borders, NO logos, NO packaging.
-New original running coach character named ${name}: ${appearanceText}
-Personality & posture vibe: ${vibe}.`;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CUSTOM_ID_RE = /^custom-[0-9a-f]{12}$/;
+const MAX_PHOTO_CHARS = 6_000_000;
+const MAX_PENDING_PER_ATHLETE = 2;
+const MAX_PENDING_TOTAL = 6;
+const FINISHED_JOB_TTL_MS = 30 * 60_000;
+const jobs = new Map();
 
-  const response = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
-    {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": process.env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                inlineData: {
-                  mimeType: "image/jpeg",
-                  data: refBytes.toString("base64"),
-                },
-              },
-              { text: prompt },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseModalities: ["IMAGE"],
-          imageConfig: { aspectRatio: "3:4", imageSize: "1K" },
-        },
-      }),
-      signal: AbortSignal.timeout(120000),
-    },
-  );
-  if (!response.ok) {
-    throw statusError(
-      response.status === 429 ? 429 : 502,
-      response.status === 429
-        ? "Coach image quota reached. Try again shortly."
-        : "Could not generate coach image.",
-    );
-  }
-  const result = await response.json();
-  const inline = result.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
-  if (!inline?.data || typeof inline.data !== "string") {
-    throw statusError(502, "Generator did not return a coach image.");
-  }
-  const mimeType = String(inline.mimeType || "image/png").toLowerCase();
-  if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
-    throw statusError(502, "Unsupported image type returned by generator.");
-  }
-  const buffer = Buffer.from(inline.data, "base64");
-  if (!buffer.length || buffer.length > MAX_IMAGE_BYTES) {
-    throw statusError(502, "Generated coach image size is invalid.");
-  }
-  if (database) return { mime: mimeType, bytes: buffer };
-  try {
-    return await saveGeneratedImage(`custom-${id}`, mimeType, buffer);
-  } catch (err) {
-    if (err?.status) throw err;
-    // Read-only filesystem fallback (e.g. serverless): mimeType already allowlisted
-    return `data:${mimeType};base64,${buffer.toString("base64")}`;
-  }
+function photoMatches(mimeType, bytes) {
+  if (mimeType === "image/jpeg") return bytes[0] === 0xff && bytes[1] === 0xd8;
+  if (mimeType === "image/png") return bytes.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  return bytes.subarray(0, 4).toString("latin1") === "RIFF" && bytes.subarray(8, 12).toString("latin1") === "WEBP";
 }
 
-export async function generateCoachCelebrationClip(coach) {
-  if (
-    !process.env.GEMINI_API_KEY ||
-    !coach ||
-    typeof coach.id !== "string" ||
-    !SAFE_COACH_ID_RE.test(coach.id) ||
-    typeof coach.figure !== "string" ||
-    !SAFE_COACH_IMAGE_PATH_RE.test(coach.figure)
-  ) {
-    return null;
+// Validate a creation request. Throws a 400 with a sentence the runner can act on.
+export function customCoachRequest(input) {
+  if (!input || typeof input !== "object") throw statusError(400, "Give your coach a name.");
+  if (typeof input.requestId !== "string" || !UUID_RE.test(input.requestId)) {
+    throw statusError(400, "Start again to create a coach.");
   }
-  const figureBasename = coach.figure.slice("assets/coaches/".length);
-  const figurePath = resolveContainedAssetPath(figureBasename);
-  const imageBytes = await readFile(figurePath);
-  const lowerFigure = coach.figure.toLowerCase();
-  const mimeType = lowerFigure.endsWith(".png")
-    ? "image/png"
-    : lowerFigure.endsWith(".webp")
-      ? "image/webp"
-      : "image/jpeg";
-  const prompt = `A silent four-second collectible figure animation for the corner of a workout chat. Match the reference figure (${String(coach.name || "coach").slice(0, 40)}) exactly. Locked full-body studio camera, evenly lit pure white (#FFFFFF) seamless cyclorama, matte white floor, no interface, text, scenery, track lines or camera motion. Keep the whole figure in frame with headroom. Begin at rest. Bend knees, make one enthusiastic celebratory jump with both arms raised, land softly, and return to the exact opening position. Hold the settled pose for the final beat.`;
-
-  const response = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/interactions",
-    {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": process.env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        model: "gemini-omni-1.2-flash",
-        input: [
-          { type: "image", mime_type: mimeType, data: imageBytes.toString("base64") },
-          { type: "text", text: prompt },
-        ],
-        response_format: { type: "video", duration: "4s", aspect_ratio: "9:16" },
-      }),
-      signal: AbortSignal.timeout(480000),
-    },
-  );
-  if (!response.ok) return null;
-  const result = await response.json();
-  const content = (result.steps || result.outputs || []).flatMap((s) => s.content || s);
-  const video = content.find((p) => p.type === "video") || result.output_video;
-  if (!video?.data || typeof video.data !== "string") return null;
-
-  const videoBuf = Buffer.from(video.data, "base64");
-  if (!videoBuf.length || videoBuf.length > MAX_VIDEO_BYTES) return null;
-
-  const clipName = `custom-${coach.id}-celebrate.mp4`;
-  const clipPath = resolveContainedAssetPath(clipName);
-  await mkdir(coachesAssetDirPath, { recursive: true });
-  await writeFile(clipPath, videoBuf);
-  const publicPath = `assets/coaches/${clipName}`;
-
-  const stored = customCoaches.find((c) => c.id === coach.id);
-  if (stored) {
-    stored.reactions = { ...(stored.reactions || {}), celebrate: publicPath };
-    await persistCustomCoaches();
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  if (!name) throw statusError(400, "Give your coach a name.");
+  if (name.length > 40) throw statusError(400, "Keep the name under 40 characters.");
+  const vibe = typeof input.vibe === "string" && input.vibe.trim() ? input.vibe.trim() : "";
+  if (!vibe) throw statusError(400, "Tell us how your coach should talk.");
+  if (vibe.length > 200) throw statusError(400, "Keep the coaching style under 200 characters.");
+  const appearance = typeof input.appearance === "string" ? input.appearance.trim() : "";
+  if (appearance.length > 400) throw statusError(400, "Keep the look under 400 characters.");
+  let voiceStyle = VOICE_STYLES[0].id;
+  if (input.voiceStyle !== undefined && input.voiceStyle !== null && input.voiceStyle !== "") {
+    const style = VOICE_STYLES.find((s) => s.id === input.voiceStyle);
+    if (!style) throw statusError(400, "Choose one of the voices.");
+    voiceStyle = style.id;
   }
-  return publicPath;
-}
-
-export async function createCustomCoach({
-  name,
-  vibe = "Warm and motivating",
-  appearance = "",
-  voiceStyle = "warm-direct",
-  gradiumVoiceId = null,
-  role = "Custom Running Coach",
-  tagline = "",
-  hue,
-  generateClip = false,
-} = {}, athlete = null) {
-  const database = Boolean(athlete && process.env.DATABASE_URL);
-  if ((database ? (await savedPersonas(athlete)).length : customCoaches.length) >= MAX_CUSTOM_COACHES) {
-    throw statusError(429, "Custom coach limit reached.");
-  }
-  const cleanName = typeof name === "string" ? name.trim().slice(0, 40) : "";
-  if (!cleanName) {
-    throw statusError(400, "Coach name is required.");
-  }
-  let cleanVoiceId = null;
-  if (gradiumVoiceId !== null && gradiumVoiceId !== undefined && gradiumVoiceId !== "") {
-    if (typeof gradiumVoiceId !== "string" || !SAFE_VOICE_ID_RE.test(gradiumVoiceId.trim())) {
-      throw statusError(400, "Invalid voice ID.");
+  let photo = null;
+  if (input.photo !== undefined && input.photo !== null) {
+    const { mimeType, data } = input.photo || {};
+    if (!ALLOWED_IMAGE_MIMES.has(mimeType) || typeof data !== "string" || !data ||
+      data.length > MAX_PHOTO_CHARS || !/^[A-Za-z0-9+/]+=*$/.test(data)) {
+      throw statusError(400, "Use a JPEG, PNG or WebP photo under 4 MB.");
     }
-    cleanVoiceId = gradiumVoiceId.trim();
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.length < 12 || !photoMatches(mimeType, bytes)) {
+      throw statusError(400, "That photo couldn't be read. Try another one.");
+    }
+    photo = { mimeType, data };
   }
-  const cleanVibe =
-    typeof vibe === "string" && vibe.trim()
-      ? vibe.trim().slice(0, 200)
-      : "Warm and motivating";
-  const cleanAppearance =
-    typeof appearance === "string" ? appearance.trim().slice(0, 400) : "";
-  const cleanVoiceStyle =
-    typeof voiceStyle === "string" && voiceStyle.trim()
-      ? voiceStyle.trim().slice(0, 60)
-      : "warm-direct";
+  return { requestId: input.requestId, name, vibe, appearance, voiceStyle, photo };
+}
 
-  const suffix = randomBytes(2).toString("hex");
-  const id = `${slugify(cleanName)}-${suffix}`;
+// The same request always maps to the same coach id, even after a restart.
+export function customCoachId(athlete, requestId) {
+  return "custom-" + createHash("sha256").update(`custom coach v1:${athlete}:${requestId}`).digest("hex").slice(0, 12);
+}
 
-  const image = await generateVinylCoachImage({
-    database,
-    id,
-    name: cleanName,
-    vibe: cleanVibe,
-    appearance: cleanAppearance,
-  });
+function forgetFinishedJobs(now = Date.now()) {
+  for (const [key, job] of jobs) {
+    if (job.status !== "sculpting" && now - job.at > FINISHED_JOB_TTL_MS) jobs.delete(key);
+  }
+}
 
-  const imagePath = database ? "/api/coaches?portrait=" + id : image;
-  const cleanTagline =
-    typeof tagline === "string" && tagline.trim()
-      ? tagline.trim().slice(0, 80)
-      : cleanVibe.length <= 42
-        ? cleanVibe
-        : cleanVibe.slice(0, 39).trimEnd() + "...";
+function withVoice(coach) {
+  const voice = resolveVoice({ coach });
+  return { ...coach, voiceId: voice.voiceId, voiceStyle: voice.styleId };
+}
 
+export async function startCustomCoach(input, athlete) {
+  if (!athlete || !process.env.DATABASE_URL) throw statusError(503, "Custom coaches are unavailable right now.");
+  const request = customCoachRequest(input);
+  const coachId = customCoachId(athlete, request.requestId);
+  const key = athlete + "\0" + coachId;
+  forgetFinishedJobs();
+  const known = jobs.get(key);
+  if (known && known.status !== "failed") return { coachId, status: known.status };
+  // Claim the id before any await, so a double tap can't start two sculpts.
+  const job = { status: "sculpting", at: Date.now() };
+  jobs.set(key, job);
+  try {
+    const own = await savedPersonas(athlete);
+    if (own.some((c) => c.id === coachId)) {
+      Object.assign(job, { status: "ready", coach: withVoice({ motion: false, ...own.find((c) => c.id === coachId) }) });
+      return { coachId, status: "ready" };
+    }
+    const pending = [...jobs.entries()].filter(([k, j]) => j.status === "sculpting" && k !== key);
+    const mine = pending.filter(([k]) => k.startsWith(athlete + "\0")).length;
+    if (own.length + mine >= MAX_CUSTOM_COACHES) throw statusError(429, "Your coach roster is full.");
+    if (mine >= MAX_PENDING_PER_ATHLETE || pending.length >= MAX_PENDING_TOTAL) {
+      throw statusError(429, "David is still sculpting. Try again in a minute.");
+    }
+  } catch (error) {
+    jobs.delete(key);
+    throw error;
+  }
+  sculptCoach(athlete, coachId, request).then(
+    (coach) => Object.assign(job, { status: "ready", coach, at: Date.now() }),
+    (error) => {
+      if (!error?.status) console.error("Custom coach sculpt failed", error?.code || error?.name);
+      Object.assign(job, {
+        status: "failed",
+        at: Date.now(),
+        error: error?.status && error.status < 500 ? error.message : "The figure didn't come out. Try again.",
+      });
+    },
+  );
+  return { coachId, status: "sculpting" };
+}
+
+// Poll result for GET /api/coaches?job=<coachId>.
+export async function coachJob(athlete, coachId) {
+  const gone = { status: "failed", error: "That coach didn't finish. Try creating it again." };
+  if (!athlete || typeof coachId !== "string" || !CUSTOM_ID_RE.test(coachId)) return gone;
+  forgetFinishedJobs();
+  const job = jobs.get(athlete + "\0" + coachId);
+  if (job?.status === "sculpting") return { status: "sculpting" };
+  if (job?.status === "ready") return { status: "ready", coach: job.coach };
+  if (job?.status === "failed") return { status: "failed", error: job.error };
+  const stored = process.env.DATABASE_URL ? (await savedPersonas(athlete)).find((c) => c.id === coachId) : null;
+  return stored ? { status: "ready", coach: withVoice({ motion: false, ...stored, custom: true }) } : gone;
+}
+
+async function sculptCoach(athlete, id, { name, vibe, appearance, voiceStyle, photo }) {
+  const image = await generateVinylCoachImage({ name, vibe, appearance, photo });
+  const voice = resolveVoice({ style: voiceStyle });
   const coach = {
     id,
-    name: cleanName,
-    role: typeof role === "string" && role.trim() ? role.trim().slice(0, 60) : "Custom Running Coach",
-    tagline: cleanTagline,
-    cue: `Ready when you are—let’s run together.`,
-    hue: clampHue(hue, pickHue(cleanName, cleanVibe)),
+    name,
+    role: "Your own coach",
+    tagline: vibe.length <= 42 ? vibe : vibe.slice(0, 39).trimEnd() + "...",
+    cue: "Ready when you are. Let’s run together.",
+    hue: pickHue(name, vibe),
     accent: "#EA4B0A",
-    personaPrompt: `You are ${cleanName}, a custom running coach. Coaching vibe: ${cleanVibe}. Speak concisely and naturally in 1–3 sentences suitable for voice coaching during a run.`,
-    voiceStyle: cleanVoiceStyle,
-    gradiumVoiceHint: `${cleanVoiceStyle} running coach (${cleanVibe})`,
-    ...(cleanVoiceId ? { gradiumVoiceId: cleanVoiceId } : {}),
-    face: imagePath,
-    figure: imagePath,
+    personaPrompt: `You are ${name}, a custom running coach. Coaching vibe: ${vibe}. Speak concisely and naturally in 1–3 sentences suitable for voice coaching during a run.`,
+    voiceStyle: voice.styleId,
+    gradiumVoiceId: voice.voiceId,
+    face: "/api/coaches?portrait=" + id,
+    figure: "/api/coaches?portrait=" + id,
     reactions: {},
+    motion: false,
     custom: true,
-    createdAt: new Date().toISOString(),
+    createdAt: Date.now(),
   };
+  await storePersona(athlete, coach, image, MAX_CUSTOM_COACHES);
+  return withVoice(coach);
+}
 
-  if (database) {
-    await storePersona(athlete, coach, image, MAX_CUSTOM_COACHES);
-    return cloneCoach(coach);
+async function generateVinylCoachImage({ name, vibe, appearance, photo }) {
+  if (!process.env.GEMINI_API_KEY) throw statusError(503, "Custom coaches are unavailable right now.");
+  const styleReference = await readFile(davidReferenceFile);
+  // With a photo the person in it decides the look; otherwise the text does.
+  const look = appearance || (photo ? "the person in the photo, in running kit"
+    : `Athletic running coach with distinctive sporty running kit reflecting a "${vibe}" vibe.`);
+  const prompt = `Single collectible satin-matte vinyl figurine (premium designer Funko-inspired running coach toy) in the exact same toy line, oversized squarish softly rounded head, expressive glossy eyes, smooth satin-matte vinyl material, compact athletic body proportions, and soft studio lighting as the STYLE REFERENCE figure. Take only the style from it, never its face, hair, skin or clothes.
+${photo ? "The figure portrays the person in the SUBJECT PHOTO and must be clearly recognisable as them: copy their hair colour, hair style and length, skin tone, eye colour, face shape, facial hair, glasses and any distinctive features exactly. Dress them in running kit. Ignore the photo's background, framing and pose.\n" : ""}Centered full-body front-facing standing pose with generous headroom and margin on a completely plain, seamless, evenly lit pure white (#FFFFFF) studio cyclorama background with only a faint contact shadow beneath the shoes, so the figure can be matted to a clean alpha cutout. Absolutely NO text, NO captions, NO track lines, NO borders, NO logos, NO packaging.
+New original running coach character named ${name}: ${look}
+Personality & posture vibe: ${vibe}.`;
+  // Label each image so the model can't mix up style and subject.
+  const parts = [
+    { text: "STYLE REFERENCE (toy line, material and lighting only):" },
+    { inlineData: { mimeType: "image/jpeg", data: styleReference.toString("base64") } },
+    ...(photo ? [
+      { text: "SUBJECT PHOTO (the person to portray):" },
+      { inlineData: { mimeType: photo.mimeType, data: photo.data } },
+    ] : []),
+    { text: prompt },
+  ];
+  let response;
+  try {
+    response = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
+      {
+        method: "POST",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "3:4", imageSize: "1K" } },
+        }),
+        signal: AbortSignal.timeout(150_000),
+      },
+    );
+  } catch {
+    throw statusError(502, "The figure didn't come out. Try again.");
   }
-  customCoaches.push(coach);
-  await persistCustomCoaches();
-
-  if (generateClip) {
-    generateCoachCelebrationClip(coach).catch(() => {});
+  if (!response.ok) {
+    throw response.status === 429
+      ? statusError(429, "David is busy sculpting. Try again in a minute.")
+      : statusError(502, "The figure didn't come out. Try again.");
   }
-
-  return cloneCoach(coach);
+  const result = await response.json().catch(() => null);
+  const inline = result?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
+  const mime = String(inline?.mimeType || "image/png").toLowerCase();
+  const bytes = typeof inline?.data === "string" ? Buffer.from(inline.data, "base64") : null;
+  if (!bytes?.length || bytes.length > MAX_IMAGE_BYTES || !ALLOWED_IMAGE_MIMES.has(mime)) {
+    throw statusError(502, "The figure didn't come out. Try again.");
+  }
+  return { mime, bytes };
 }

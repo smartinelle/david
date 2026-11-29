@@ -20,7 +20,7 @@ try {
 
 const {stateFor,changeWorkout,athleteId,personaPortrait} = await import("./server/workouts.mjs");
 const { CoachError, coachTurn } = await import("./server/coach.mjs");
-const { createCustomCoach, rosterFor } = await import("./server/coaches.mjs");
+const { coachJob, findCoach, rosterFor, startCustomCoach } = await import("./server/coaches.mjs");
 
 const phone = process.argv.includes("--phone");
 const port = Number(process.env.PORT || (phone ? 4185 : 4173));
@@ -164,6 +164,9 @@ async function handle(request, response) {
         response.writeHead(200, {"Content-Type":image.mime, "Cache-Control":"private, no-store"});
         return response.end(image.portrait);
       }
+      if (reqUrl.searchParams.has("job")) {
+        return json(response, 200, await coachJob(owner, reqUrl.searchParams.get("job")));
+      }
       const coaches = (await rosterFor(owner)).map(enrichCoach);
       return json(response, 200, {
         coaches,
@@ -183,26 +186,8 @@ async function handle(request, response) {
         return json(response, limit.status, { error: limit.error });
       }
       try {
-        const input = await readJsonBody(request, 250_000);
-        const voice = resolveVoice({
-          voiceId: input.gradiumVoiceId || input.voiceId,
-          style: input.voiceStyle,
-        });
-        const created = await createCustomCoach({
-          name: input.name,
-          vibe: input.vibe,
-          appearance: input.appearance,
-          voiceStyle: voice.styleId,
-          gradiumVoiceId: voice.voiceId,
-          role: input.role,
-          tagline: input.tagline,
-          hue: input.hue,
-          generateClip: Boolean(input.generateClip),
-        }, owner);
-        return json(response, 201, {
-          coach: enrichCoach(created),
-          voiceId: voice.voiceId,
-        });
+        const input = await readJsonBody(request, 8_000_000);
+        return json(response, 202, await startCustomCoach(input, owner));
       } finally {
         limit.release();
       }
@@ -213,8 +198,7 @@ async function handle(request, response) {
       if(!checkSameOrigin(request)) return json(response,403,{error:"Origin mismatch."});
       if(request.method==="GET")return json(response,200,await stateFor(owner));
       if(request.method!=="POST")return json(response,405,{error:"Use GET or POST."});
-      await changeWorkout(owner,await readJsonBody(request,100000));
-      return json(response,200,{saved:true});
+      return json(response,200,await changeWorkout(owner,await readJsonBody(request,100000)));
     }
     if(rawPathname==="/api/voice-token" && request.method==="POST" && checkSameOrigin(request)) return json(response,200,await createGradiumToken());
     if (rawPathname === "/api/tts") {
@@ -234,7 +218,7 @@ async function handle(request, response) {
           text: input.text,
           voiceId: input.voiceId,
           style: input.style || input.voiceStyle,
-          coach: input.coach,
+          coach: (await findCoach(owner, input.coach)) || input.coach,
           outputFormat: input.format || input.outputFormat || "wav",
         });
         response.writeHead(200, {

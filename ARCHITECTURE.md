@@ -1,265 +1,142 @@
-# David — System Architecture
+# David: system architecture
 
-**David** is a voice-first running coach built for **Big Berlin Hack**, targeting:
-- **F13 Main Track** — Live comparative workout charts generated on demand via F13 `espresso` (Text-to-SVG).
-- **Gradium Voice Side Challenge** — Sub-90 ms expressive TTS with distinct per-coach voices, 1-tap voice previews, optional Voice Design, and Semantic VAD STT built for mid-run breathing pauses.
-- **Google DeepMind Best Use of Gemini Side Challenge** — Structured multimodal coaching orchestration (`gemini-3.1-flash-lite`), custom vinyl Funko-style coach generation (`gemini-3.1-flash-image`), and seamless 4-second studio reaction loops (`gemini-omni-1.2-flash`).
+David is a voice-first running coach built for Big Berlin Hack. A runner talks to one of several coach characters, agrees a plan, records a run or ride with phone GPS and a heart-rate strap, and asks questions that are answered from the recorded data, sometimes with a chart.
 
-The repository is **zero-npm-dependency ESM on Node.js 24** (native `fetch`, `WebSocket`, `process.loadEnvFile`) so local dev, paired iPhone HTTPS testing, and Vercel TestFlight deploys stay instant.
+This document describes what the code does today. The binding API contract for the V3 work is [`docs/v3-sync-contract.md`](docs/v3-sync-contract.md); the deviations from it are listed at the end.
 
----
+## Components
 
-## 1. High-Level Architecture
+| Layer | Files | Role |
+| --- | --- | --- |
+| Web client | `public/coach.{html,css,js}`, `public/voice.js`, `public/workout.js`, `public/api.js` | Chat, coach picker and creator, workout screen, charts. All API calls go through `window.davidApi.request`. |
+| iOS host | `ios/David/*.swift` | WKWebView around the web client, plus Core Location, Core Bluetooth heart rate (service `180D`), MapKit directions and native voice. |
+| HTTP entry points | `serve.mjs` (production, Express), `dev.mjs` (local and paired-phone dev), `api/*.js` (handlers shared with the legacy Vercel deploy) | Auth, origin checks, rate limits, body limits, routing. |
+| Coaching turn | `server/coach.mjs` | Builds the prompt from the athlete's stored data, calls the text model, turns its structured answer into the turn response, starts workouts and changes scenes. |
+| Coaches | `server/coaches.mjs` | Built-in roster, custom coach creation jobs, coach lookup. |
+| Storage | `server/workouts.mjs` | Postgres schema and every query: turns, workouts, samples, personas, scenes. |
+| Charts | `server/ride-chart.mjs`, `server/chart-library.mjs`, `server/espresso.mjs` | Deterministic SVG charts from recorded data and plans, optional generated illustration, SVG sanitizer. |
+| Scenes | `server/workout-scenes.mjs`, `server/scene-art.mjs` | Workout scene catalog ("plain", "kebab", "club") and cached scene pictograms. |
+| Voice | `server/gradium.mjs` | Voice styles, text-to-speech, short-lived streaming tokens. |
+| Auth and hardening | `server/beta-auth.mjs`, `server/security.mjs` | Invitation-code cookie, same-origin checks, rate limits, security headers. |
 
-```mermaid
-flowchart LR
-  subgraph Client["Frontend (public/) — Mobile-First Web & iOS WebKit"]
-    Home["Home Screen & Coach Switcher"]
-    Chat["Live Chat & Inline SVG Renderer"]
-    Corner["Corner Animated Funko Pop Overlay"]
-    Picker["Coach & Voice Picker + Custom Creator"]
-    Audio["Mic Capture & Web Audio (AnalyserNode)"]
-    BLE["Web BLE HR (0x180D) / Live HR Slider"]
-  end
+## Runtime and deploy
 
-  subgraph Server["Node 24 Server (dev.mjs / api/*.js)"]
-    Telemetry["Telemetry Buffer & Strava Baseline (server/telemetry.mjs)"]
-    Coach["Brain & Orchestrator (server/coach.mjs)"]
-    Catalog["Coach Catalog & Custom Generator (server/coaches.mjs)"]
-    Voice["Voice Layer (server/gradium.mjs)"]
-    Charts["Live Visualizations (server/espresso.mjs)"]
-  end
+- Production runs `node serve.mjs` in the Docker image (Node 24) on one Fly machine (`fly.toml`). It needs `DATABASE_URL` and `BETA_CODE_HASHES`.
+- Local development runs `node dev.mjs` (Node 22 or later) against a dedicated Postgres database. `dev.mjs --phone` serves paired HTTPS for the Debug iOS build.
+- `vercel.json` and the `api/*.js` default exports still serve older TestFlight builds that point at the Vercel origin.
 
-  subgraph External["External APIs & Data"]
-    Strava["Strava Baseline / Future Strava OAuth"]
-    Gemini["Google Gemini API (Flash-Lite / Flash-Image / Omni 1.2)"]
-    Gradium["Gradium API (REST TTS / Voice Design / WS & Semantic VAD)"]
-    F13["F13 espresso API (Text-to-SVG)"]
-  end
+## HTTP API
 
-  BLE -->|"1 Hz HR/pace: POST /api/telemetry"| Telemetry
-  Strava -->|"Historical curves"| Telemetry
+Every error is JSON `{ "error": "<short sentence>" }` with no vendor or model names. Handlers keep the status and message of errors below 500 and replace anything else with one generic sentence.
 
-  Audio -->|"Audio/text: POST /api/turn"| Coach
-  Chat -->|"Prompt/pills: POST /api/turn"| Coach
-
-  Coach -->|"Merge live + baseline"| Telemetry
-  Coach -->|"Persona & reactions"| Catalog
-  Coach -->|"Structured JSON turn"| Gemini
-  Coach -->|"visual.needed = true"| Charts
-  Charts -->|"Text-to-SVG"| F13
-  Charts -->|"Sanitized inline SVG"| Chat
-  Coach -->|"Reply + reaction + chart"| Chat
-  Coach -->|"Reaction trigger"| Corner
-
-  Chat -->|"POST /api/tts"| Voice
-  Picker -->|"1-tap preview: POST /api/tts"| Voice
-  Voice -->|"Audio stream / WAV"| Gradium
-  Voice -->|"Audio + AnalyserNode"| Audio
-  Audio -.->|"Amplitude bounce"| Corner
-
-  Picker -->|"POST /api/coaches/custom"| Catalog
-  Catalog -->|"Funko image + 4s clip"| Gemini
-  Catalog -->|"Voice assignment"| Voice
-  Home -->|"GET /api/coaches"| Catalog
-```
-
-### Layer Breakdown
-
-#### 1. Frontend (`public/`)
-Plain HTML, CSS, and vanilla JS (`public/coach.html`, `public/coach.css`, `public/coach.js`, `public/voice.js`) designed for iOS WebKit (`100svh`, safe-area insets, warm-ivory `#FCFBF7` editorial aesthetic, Chat/Map tab switch preserving active session state):
-- **Home Screen**: Hero display of the active vinyl coach figure (`public/assets/coaches/<id>-figure.jpg`), brief greeting, quick coach switcher, and a single primary **"Start Live Session"** CTA.
-- **Live Chat & Inline SVG Renderer**: Compact top telemetry bar (`Watch · ♥ bpm · Strava`), active audio-reactive voice orb, conversation bubbles, quick demo prompt pills, and inline sanitized F13 `espresso` SVG chart cards rendered directly as turns.
-- **Corner Animated Funko Pop Overlay**: Floats cleanly above the composer; plays silent 4-second studio reaction clips (`listen`, `callout`, `celebrate`, `thinking`) for template coaches and drives smooth CSS spring bounce/glow via Web Audio `AnalyserNode` for custom coaches and active speech (with a static pose fallback for `prefers-reduced-motion`).
-- **Coach & Voice Picker + Custom Coach Creator**: 2×2 grid of tactile vinyl coach cards (**David**, **Nia**, **Luca**, **Mei** + user-created coaches) with 1-tap Gradium voice previews and an inline creation flow.
-- **Audio & Sensors**: Hands-free microphone capture + Web Audio API playback (`public/voice.js`), plus Web BLE Heart Rate Service (`0x180D`) ingestion with a built-in **Live HR Demo** slider fallback (`POST /api/telemetry`) for testing without physical BLE hardware.
-
-#### 2. Voice Layer — Gradium (`server/gradium.mjs`)
-- **Real-Time TTS (<90 ms)**: `synthesizeSpeech({ text, voiceId, style, coach, outputFormat })` calls Gradium `POST /api/speech/tts` (`only_audio: true`), serving both live spoken coach replies and 1-tap picker previews via `POST /api/tts`.
-- **Distinct Per-Coach Voices & Custom Styles**: Curated `VOICE_STYLES` presets mapped per coach (`david` → Garrett / `warm-coach`, `nia` → Zoey / `energetic`, `luca` → Toby / `calm-steady`, `mei` → Tamsin / `crisp-analytical`, plus 4 extra styles for custom coaches). Includes optional `designCustomVoice()` (Gradium Voice Design embeddings → library voice UID) and `createGradiumToken()` for short-lived browser WebSocket auth without exposing `GRADIUM_API_KEY`.
-- **STT with Semantic VAD**: Designed for mid-workout speech where runners pause mid-sentence to breathe—Semantic VAD distinguishes breathing pauses from end-of-turn (with Gemini multimodal audio transcription in `server/coach.mjs` retained as a rock-solid fallback so voice turns never break).
-- **Why Gradium + Gemini together (instead of Gemini-only)**:
-  1. **Distinct per-character voices** & Voice Design give every coach (and user-created coach) a recognizable voice identity.
-  2. **Reliable structured JSON / tool calling** from Gemini (`responseSchema`) stays deterministic and fast without coupling to a single audio-only model.
-  3. **Hackathon alignment**: cleanly leverages and qualifies for both the **Gradium Voice Side Challenge** and **Google DeepMind Best Use of Gemini Side Challenge**.
-
-#### 3. Brain & Orchestrator — Gemini (`server/coach.mjs`, `server/coaches.mjs`)
-- **Persona & Catalog (`server/coaches.mjs`)**: Exports `DEFAULT_COACHES` (**David**, **Nia**, **Luca**, **Mei**), `listCoaches()`, `getCoach(idOrName)`, `createCustomCoach(...)`, and `generateCoachCelebrationClip(coach)`. Custom coaches persist to `.local/custom-coaches.json` (with in-memory fallback on read-only serverless runtimes).
-- **Structured Coaching Turn (`server/coach.mjs`)**: Calls Gemini (`GEMINI_COACH_MODEL`, default `gemini-3.1-flash-lite`) with the active coach's `personaPrompt`, conversation history, and merged live telemetry + Strava baseline context (`buildComparisonContext`). Returns strict JSON:
-  ```json
-  {
-    "reply": "You're running 14 bpm above your usual 14-minute mark on the canal loop. Ease back 10 seconds per km for the next two minutes.",
-    "transcript": "Is my heart rate higher now than normally at this time?",
-    "planMinutes": 0,
-    "reaction": "callout",
-    "visual": {
-      "needed": true,
-      "title": "Heart rate vs. normal",
-      "prompt": "Compare live HR curve against 30-day Canal loop baseline up to minute 14",
-      "metric": "hr_comparison"
-    }
-  }
-  ```
-- **Visual & Reaction Routing**: Automatically detects explicit *or* implicit data questions (setting `visual.needed = true`) and selects corner reactions (`none` | `listen` | `callout` | `celebrate` | `thinking`).
-- **Generative Character Media**:
-  - **Custom Funko Pop Figures (`gemini-3.1-flash-image`)**: Anchored on `design/motion/david-reference.jpg` to produce studio-consistent 3:4 warm-ivory vinyl figures (`public/assets/coaches/custom-<id>.jpg`).
-  - **Seamless 4-Second Studio Reaction Loops (`gemini-omni-1.2-flash`)**: Anchor-frame 9:16 silent clips that start and end on the exact resting pose (`david-celebrate.mp4`, `david-listen.mp4`, `david-callout.mp4`, `david-thinking.mp4`), plus optional non-blocking background `generateCoachCelebrationClip` for custom coaches.
-
-#### 4. Live Telemetry Buffer + Strava Baseline (`server/telemetry.mjs`)
-- **1 Hz Time-Series Ring Buffer**: In-memory per-session `Map` storing up to `7200` points (2 hours at 1 Hz) of `{ ts, elapsedSec, minute, hr, paceSecPerKm, distanceKm, source }` via `recordTelemetry()`, `getLiveSeries()`, and `resetSession()`. Designed for a clean drop-in **ClickHouse** upgrade if multi-session persistence or fleet analytics are needed later.
-- **Strava Historical Baseline**: `getStravaBaseline()` serves pre-loaded 30-day Berlin Canal loop curves (`DEFAULT_STRAVA_BASELINE`: minute-by-minute HR/pace curve, `weeklyDistanceKm`, `recoveryHistory`) and exposes `setStravaAdapter(fn)` so real Strava OAuth plugs in without touching orchestration code.
-- **Why a time-series buffer instead of a single HR snapshot?** A single current-bpm number cannot reveal warm-up ramp, cardiac drift, or how effort evolved over the run. Buffering 1 Hz telemetry lets `buildComparisonContext()` downsample and align the **live curve** against the athlete's **normal historical curve** at the same elapsed minute so F13 `espresso` can render a true comparative trend chart (e.g., *"Is my heart rate higher now than normally at this time?"*).
-
-#### 5. Live Visualizations — F13 `espresso` (`server/espresso.mjs`)
-- **Clean Data-First Prompting**: Gemini never writes raw chart SVG itself; instead, `server/telemetry.mjs` computes verified series and `summaryStats` (exact bpm, deltas, pace, units, and labels) and `server/espresso.mjs` sends those structured values to F13 `espresso` (Chat Completions-compatible Text-to-SVG API).
-- **SVG Sanitization & Resilience**: `generateEspressoSvg(...)` + `sanitizeSvg(raw)` extracts `<svg>...</svg>`, strips any `<script>`, `<foreignObject>`, or inline event handlers (`on*`), validates renderability, and returns `{ svg, source: "espresso" | "fallback" }` (falling back to a deterministic local SVG only if the remote F13 endpoint fails).
-
----
-
-## 2. Core Data Flows
-
-### Flow A — Live Visual Comparison (BLE + Strava → Gemini → F13 `espresso` → Chat + Gradium TTS)
-
-```mermaid
-sequenceDiagram
-  participant Sensor as Web BLE / HR Slider
-  participant UI as Live Chat UI
-  participant Tel as server/telemetry.mjs
-  participant Coach as server/coach.mjs (Gemini)
-  participant F13 as server/espresso.mjs (F13)
-  participant TTS as server/gradium.mjs
-
-  Sensor->>Tel: POST /api/telemetry { sessionId, hr, elapsedSec }
-  UI->>Coach: POST /api/turn ("Is my HR higher than normal?")
-  Coach->>Tel: buildComparisonContext(sessionId, workout)
-  Tel-->>Coach: liveSeries + baselineSeries + summaryStats (+14 bpm)
-  Coach->>Coach: Gemini structured JSON -> reply, reaction, visual.needed=true
-  Coach->>F13: generateEspressoSvg({ question, title, liveSeries, baselineSeries, summaryStats })
-  F13-->>Coach: Sanitized SVG + source ("espresso" | "fallback")
-  Coach-->>UI: { reply, transcript, reaction, voiceId, chart: { title, svg, source } }
-  UI->>UI: Render coach bubble + inline SVG card + trigger corner reaction
-  UI->>TTS: POST /api/tts { text: reply, voiceId }
-  TTS-->>UI: WAV/Opus audio -> Web Audio playback + AnalyserNode pulse
-```
-
-### Flow B — Mid-Workout Coaching & Corner Reactions
-
-```mermaid
-sequenceDiagram
-  participant Runner as Runner (Voice / Text)
-  participant UI as Chat + Corner Overlay
-  participant Coach as server/coach.mjs
-  participant Voice as public/voice.js (Web Audio)
-
-  Runner->>UI: Speaks mid-run (hands-free orb active)
-  UI->>Coach: POST /api/turn { coach, audio/text, history, workout }
-  Coach-->>UI: { reply, reaction: "listen" | "callout" | "celebrate" | "thinking", voiceId }
-  alt Template Coach with 4s Anchor-Frame Clip (e.g. David)
-    UI->>UI: Play muted 4s seamless loop (assets/coaches/david-<reaction>.mp4)
-    UI->>UI: Settle back to anchor pose / orb when clip finishes
-  else Custom Coach (Instant Figure) or Reduced Motion
-    UI->>Voice: POST /api/tts -> play via AudioContext + AnalyserNode
-    Voice-->>UI: Real-time RMS amplitude -> CSS spring bounce & orb glow
-    Note over UI: Optional background gemini-omni-1.2-flash clip upgrades celebrate reaction once ready
-  end
-```
-
-### Flow C — Custom Coach Creation
-
-```mermaid
-sequenceDiagram
-  participant User as Runner (Creator Sheet)
-  participant API as POST /api/coaches/custom
-  participant Catalog as server/coaches.mjs
-  participant Gemini as Gemini Image / Omni API
-  participant Gradium as server/gradium.mjs
-
-  User->>API: { name, vibe, appearance, voiceStyle }
-  API->>Gradium: resolveVoice({ style: voiceStyle }) (+ optional designCustomVoice)
-  API->>Catalog: createCustomCoach({ name, vibe, appearance, voiceStyle, gradiumVoiceId })
-  Catalog->>Gemini: gemini-3.1-flash-image (anchored on david-reference.jpg)
-  Gemini-->>Catalog: 3:4 warm-ivory vinyl figure (public/assets/coaches/custom-id.jpg)
-  Catalog->>Catalog: Persist to .local/custom-coaches.json
-  opt generateClip = true (non-blocking)
-    Catalog->>Gemini: Async background gemini-omni-1.2-flash 4s celebrate clip
-  end
-  Catalog-->>API: New coach object (face, figure, voiceStyle, gradiumVoiceId)
-  API-->>User: Add to roster, select coach & open live chat immediately
-```
-
----
-
-## 3. Cofounder Handoff & Integration Points
-
-### Division of Ownership
-
-| Area | Owner | Files | Status / Notes |
+| Route | Method | Request | Response |
 | --- | --- | --- | --- |
-| UI, Chat, Picker, Creator, Web Audio | `feat/david-app` | `public/coach.html`, `public/coach.css`, `public/coach.js`, `public/voice.js` | Mobile-first iOS WebKit ready; includes Live HR Demo slider |
-| Vinyl Character Assets & Catalog | `feat/david-app` | `public/assets/coaches/*`, `server/coaches.mjs` | David, Nia, Luca, Mei portraits/figures + 4 David reaction `.mp4` clips + custom generator |
-| Gradium Voice Layer | `feat/david-app` | `server/gradium.mjs` | Live REST TTS, 8 curated voice styles, optional Voice Design & WS token minting |
-| Gemini Orchestrator & F13 `espresso` | `feat/david-app` | `server/coach.mjs`, `server/espresso.mjs` | Structured JSON turns, chart triggering, sanitized SVG output |
-| **Real BLE HR Device Stream** | **Cofounder plug-in** | `server/telemetry.mjs` (`POST /api/telemetry`) | Push live 1 Hz readings from Web BLE `0x180D` or iOS CoreBluetooth |
-| **Real Strava OAuth & History** | **Cofounder plug-in** | `server/telemetry.mjs` (`setStravaAdapter` / `getStravaBaseline`) | Swap mock 30-day Canal loop baseline for live athlete activities |
+| `/api/access` | GET, POST | form `code` | Sign-in page, or a 303 that sets the beta cookie. |
+| `/api/coaches` | GET | none | `{ coaches: Coach[], voiceStyles }`. Built-in coaches carry `cutout` (`assets/coaches/<id>-cutout.png`) and `motion` (`true` for david, nia, luca, mei). Custom coaches have `motion: false` and no `cutout`. |
+| `/api/coaches?portrait=<id>` | GET | none | The custom coach's figure image. |
+| `/api/coaches?job=<coachId>` | GET | none | `{ status: "sculpting" }`, `{ status: "ready", coach }` or `{ status: "failed", error }`. |
+| `/api/coaches/custom` (alias `/api/custom-coach`) | POST | `{ requestId, name, vibe, appearance?, voiceStyle?, photo?: { mimeType, data } }`, body up to 8 MB | **202** `{ coachId, status }`. See "Custom coaches". |
+| `/api/turn` | POST | `{ coach, text \| audio, turnId?, live?, selectedSport?, chatStartedAt?, deferIllustration? }` | A turn answer (below). Also `{ action: "illustrate", turnId }` and `{ action: "scene_art", scene }`. |
+| `/api/tts` | POST | `{ text, coach (id), voiceId?, style?, format? }` | Audio (`wav` by default). |
+| `/api/voice-token` | POST | none | `{ token }` for the client's streaming speech recognition. |
+| `/api/workout` | GET | none | Athlete state (below). |
+| `/api/workout` | POST | `{ action, ... }` | See "Workouts". |
+| `/api/telemetry` | any | none | 410. The simulated telemetry endpoint is retired. |
 
-### Exact Plug-In Contracts (`server/telemetry.mjs`)
+### Turn answer
 
-1. **Plugging in Real Bluetooth HR (`0x180D` / CoreBluetooth)**:
-   - Stream 1 Hz readings to `POST /api/telemetry` (or call `recordTelemetry()` directly):
-     ```json
-     {
-       "sessionId": "run-2026-11-28",
-       "hr": 156,
-       "elapsedSec": 840,
-       "paceSecPerKm": 335,
-       "distanceKm": 2.51,
-       "source": "ble",
-       "watchConnected": true
-     }
-     ```
-   - As soon as a session records `>= 4` points, `getLiveSeries()` automatically switches from `demo_live`/`live_slider` to `mode: "recorded"` and feeds the true BLE curve into both Gemini and F13 `espresso`—no UI or orchestrator changes required.
+```
+{ turnId, reply, transcript, planMinutes, planSteps, planGroups|null, reaction, reactionClip|null,
+  coachId, coachName, voiceId, voiceStyle, routeRequested, chart|null,
+  offeredSport?, startedWorkout?, workoutScene?, nextScene? }
+```
 
-2. **Plugging in Real Strava OAuth**:
-   - Call `setStravaAdapter(async (options) => ({ ... }))` during server boot (or update `getStravaBaseline()` in `server/telemetry.mjs`) returning the `DEFAULT_STRAVA_BASELINE` contract:
-     - `route`, `periodLabel`, `avgHr`, `avgPaceSecPerKm`, `restingHr`, `maxHr`
-     - `curve`: `[{ minute, elapsedSec, hr, paceSecPerKm }, ...]`
-     - `weeklyDistanceKm`: `[{ day, km }, ...]`
-     - `recoveryHistory`: `[{ label, restingHr, hrvMs, sleepHrs }, ...]`
-   - `buildComparisonContext()` automatically merges the live BLE buffer against the Strava adapter output.
+- The coach is resolved by id: a built-in coach, a legacy alias (`steady` → luca, `spark` → nia, `sarge` → gavid, `lab` → mei) or one of the athlete's own coaches. Anything else is a 400, "That coach isn't available any more."
+- History sent to the model is the last six turns with **the same coach** at or after `chatStartedAt` (all of that coach's recent turns when it is missing).
+- Readouts ("what's my heart rate?"), scene commands and replays of a stored `turnId` return the same shape as a model answer. A readout carries a pending `offeredSport` forward so a following "start" still starts the offered workout.
+- `reply` is at most 600 characters (prompt rule plus a server cap that ends on a sentence), below the 1200-character speech limit.
+- `chart` is chosen by the model's `visual.metric`: `hr_comparison` (heart rate, bpm), `pace_trend` (speed in km/h; the stored id stays), `weekly_distance` (km per Berlin calendar day, last 7 days) or `session_plan`. An unknown metric, an unknown saved chart id, or a metric without recorded data gives `chart: null`, and sentences pointing at a chart are removed from the reply.
+- `startedWorkout` is `{ id, sport, changed }` when the turn started recording.
 
-3. **Optional ClickHouse Upgrade**:
-   - Replace the in-memory `sessions` `Map` inside `server/telemetry.mjs` (`recordTelemetry`, `getLiveSeries`, `resetSession`) while preserving the same exported signatures.
+### Charts
 
-### HTTP API Surface (`dev.mjs` & `api/*.js`)
+```
+{ metric, title, subtitle, unit?, svg, plot: { left, right, top, bottom }, illustration|null, source,
+  totalSeconds?, phases?: [{ seconds, effort }], color?, parentTurnId?, illustrationTurnId?, series? }
+```
 
-| Endpoint | Method | Vercel Handler | Purpose |
-| --- | --- | --- | --- |
-| `/api/coaches` | `GET` | `api/coaches.js` | List default + custom coaches and Gradium `voiceStyles` |
-| `/api/coaches/custom` (`/api/custom-coach`) | `POST` | `api/custom-coach.js` | Generate a custom Funko Pop coach (`gemini-3.1-flash-image`) + assign Gradium voice |
-| `/api/telemetry` | `POST` | `api/telemetry.js` | Record a 1 Hz HR/pace point into `server/telemetry.mjs` and return current series + baseline |
-| `/api/tts` | `POST` | `api/tts.js` | Synthesize speech audio via Gradium (`server/gradium.mjs`) for coach replies and picker previews |
-| `/api/turn` | `POST` | `api/turn.js` | Execute a Gemini coaching turn (`server/coach.mjs`) returning `reply`, `transcript`, `planMinutes`, `reaction`, `voiceId`, and optional sanitized `chart` SVG from F13 `espresso` |
+- `plot` is the data area in the SVG's viewBox units. Recorded charts use viewBox `0 0 320 126` with plot `{42, 287, 21, 94}`; plan charts use `0 0 320 84` with plot `{8, 312, 12, 62}`. A playhead at fraction `t` of a plan sits at `plot.left + t·(plot.right − plot.left)`.
+- Plan charts list every phase with its `effort` (`easy`, `steady`, `hard`), so clients don't read bar heights.
+- `series` holds up to 12 measured points in display units when an illustration may be requested later. The internal illustration prompt is never stored or returned.
+- Charts stored by older builds are normalized on the way out (no `artPrompt`, `plot` added).
 
-### Running & Deploying (Zero-Dependency Node 24)
+### Workouts
 
-No `npm install` or build step is required.
+All timestamps are epoch milliseconds. Speeds in data are metres per second; every text, readout and chart shows km/h with one decimal.
 
-- **Local web dev**: `npm run dev` → serves `http://127.0.0.1:4173` via `dev.mjs` (auto-loads `.env`).
-- **Paired iPhone HTTPS dev** (native WebKit host in `ios/David.xcodeproj`):
-  ```sh
-  npm run phone:prepare   # generates local TLS cert + pairing token in .local/
-  npm run phone           # serves paired HTTPS on port 4185
-  ```
-- **Vercel / TestFlight beta**: deploys `public/` statically with matching Node handlers in `api/*.js` (`vercel.json`), protected by `BETA_CODE_HASHES` (`server/beta-auth.mjs`).
+| Action | Request | Response |
+| --- | --- | --- |
+| `start` | `{ id, sport: "run"\|"ride", chatStartedAt? }` | `{ saved, workout: { id, status, changed, elapsedMs, sport } }` (a replay returns the same workout) |
+| `samples` | `{ id, points: [{ id, segment, at, hr?, lat?, lon?, accuracy?, speed? }] }` (≤ 250) | `{ saved, accepted, rejected }`. Invalid points and points outside the workout window are dropped individually. |
+| `pause`, `resume`, `finish` | `{ id, expectedChanged }` | `{ saved, workout: { id, status, changed, elapsedMs } }` |
+| `scene` | `{ id \| null, scene }` | `{ saved, scene: { id, title } \| null }` (`null` after a shuffle with no open workout) |
 
-### Required Environment Variables (`.env`)
+`GET /api/workout` returns `{ weekly, plan, planChart, turns, workout, workoutHistory, recent, sceneCatalog, nextScene, ... }`. `turns[]` (last 12) is `{ at, workout_id, message, answer }` with `at` in epoch ms and the full answer including `coachId`, so the client can restore only the current coach's turns from the current chat. `workoutHistory[]` is `{ sport, started, elapsedSeconds, distanceM, avgHr, peakHr }`. A saved plan is only used (in state, by the coach, and when a workout starts) if it was set in the last 12 hours or in the current chat.
 
-Copy `.env.example` to `.env` (never commit `.env`—only the server accesses provider keys):
+### Custom coaches
 
-| Variable | Required | Used By | Purpose |
-| --- | --- | --- | --- |
-| `GEMINI_API_KEY` | Yes | `server/coach.mjs`, `server/coaches.mjs` | Coaching turns, custom Funko Pop image gen (`gemini-3.1-flash-image`), 4s reaction clips (`gemini-omni-1.2-flash`) |
-| `GRADIUM_API_KEY` | Yes | `server/gradium.mjs` | Real-time TTS (`/api/tts`), voice previews, optional Voice Design & WebSocket tokens |
-| `F13_API_KEY` | Yes | `server/espresso.mjs` | F13 `espresso` Text-to-SVG chart generation |
-| `GEMINI_COACH_MODEL` | Optional | `server/coach.mjs` | Overrides default coach model (`gemini-3.1-flash-lite`) |
-| `BETA_CODE_HASHES` | Prod only | `server/beta-auth.mjs` | Comma-separated SHA-256 hashes of TestFlight/Vercel beta invite codes |
+1. `POST /api/coaches/custom` validates the request and answers 202 at once. The coach id is derived from the athlete and `requestId`, so the same request always returns the same `coachId` and never stores a second coach, even after a restart. A repeat returns the job's current status; a failed job is retried.
+2. The figure is generated in the background by the image model. The David figure is always the style reference; an optional `photo` is added as the subject reference.
+3. `GET /api/coaches?job=<coachId>` reports progress. Pending jobs live in memory on the single server machine; the finished coach is stored in `david_personas`. A job lost to a restart reports `failed`, and posting the same request again restarts it.
+4. Limits: 20 custom coaches per athlete, 2 sculpts in progress per athlete, 6 per server.
+
+## Persistence (Postgres)
+
+`server/workouts.mjs` creates the tables on first use.
+
+| Table | Contents |
+| --- | --- |
+| `david_turns` | One row per coach turn: athlete, turn id, time, message, the full answer JSON (including `coachId`, plan and chart snapshot), linked workout. |
+| `david_workouts` | Athlete workouts with sport, status, start, last change, elapsed ms, distance, plan snapshot and scene. One open workout per athlete. |
+| `david_samples` | Timestamped GPS and heart-rate samples per workout, idempotent on sample id. |
+| `david_personas` | Custom coaches: profile JSON and figure image. |
+| `david_next_scene` | Scene preference for the next workout. |
+| `david_scene_art` | Cached scene pictograms, shared by all athletes. |
+
+The athlete id is a SHA-256 of the invitation code. In memory only: rate-limit buckets and pending custom-coach jobs.
+
+## Voice
+
+- Replies are spoken through `POST /api/tts` with the coach's voice style. A custom coach speaks with the voice stored on its profile.
+- Live listening runs in the client: `public/voice.js` opens the provider's streaming recognition socket with a token from `/api/voice-token` and ends a turn on the provider's inactivity signal. That audio never reaches the David server.
+- A recorded turn (`audio` in `/api/turn`) is transcribed by the text model in the same call that answers it.
+
+## Environment variables
+
+| Variable | Needed | Used by |
+| --- | --- | --- |
+| `DATABASE_URL` | Always | `server/workouts.mjs` |
+| `BETA_CODE_HASHES` | Production | `server/beta-auth.mjs` (comma-separated SHA-256 digests of invitation codes) |
+| `GEMINI_API_KEY` | For coaching and custom coaches | `server/coach.mjs`, `server/coaches.mjs` |
+| `GEMINI_COACH_MODEL` | Optional | Overrides the coaching model (default `gemini-3.1-flash-lite`) |
+| `GRADIUM_API_KEY` | For voice | `server/gradium.mjs` |
+| `F13_API_KEY` (or `ESPRESSO_API_KEY`), `F13_BASE_URL` | Optional | `server/espresso.mjs` chart illustrations and scene pictograms |
+| `PORT` | Optional | `serve.mjs` (8080), `dev.mjs` (4173) |
+| `DAVID_TEST_DATABASE_URL` | Tests | `tests/*.mjs` |
+
+## Not built
+
+- No Strava or other training-history import. There is no baseline; the coach is told so and the UI hides baseline elements.
+- No recovery metric (removed until there is data for it).
+- Heart rate comes from the iOS host's Core Bluetooth connection. The web client has no Web Bluetooth path.
+
+## Deviations from `docs/v3-sync-contract.md`
+
+- Turn answers may also carry `offeredSport` (the pending start offer), which the contract does not list.
+- Recorded charts add `unit` and, when an illustration can follow, `series`.
+- `POST /api/coaches/custom` returns 202 with the job's *current* status for a repeated `requestId` (`sculpting`, `ready` or, after a retry is started, `sculpting` again), not always `sculpting`.
+- `GET /api/coaches?job=` for an unknown or lost job returns 200 `{ status: "failed", error }` rather than a 404, so the client has one failure path.
+- `scene` returns `scene: null` after a shuffle with no open workout (there is no scene to name yet). `start` also returns the workout record.
+- `chart.summary` was never produced by the server, so there was nothing to remove.
+- Agreed with P2 after the contract was written: `cutout` is `assets/coaches/<id>-cutout.png` (not `assets/v3/`), and only for david, nia, luca, mei and gavid. Generated coaches have no alpha cutout, so they omit `cutout` and the UI uses `figure`.
+- Agreed with P2: `GET /api/workout` `turns[]` entries carry `at` (epoch ms) and `answer.coachId`.

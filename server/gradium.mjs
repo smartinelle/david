@@ -1,7 +1,6 @@
-// Gradium Voice Layer (zero dependencies, Node 24 native fetch).
+// Gradium voice layer: REST text-to-speech with curated coach voice styles and
+// short-lived browser WebSocket tokens.
 // Docs: https://docs.gradium.ai/guides/text-to-speech-rest.md
-// Supports live TTS synthesis, curated coach voice styles, optional Voice Design,
-// and short-lived WebSocket token minting.
 
 const GRADIUM_API_BASE = "https://api.gradium.ai/api";
 const MAX_AUDIO_BYTES = 10_000_000;
@@ -50,7 +49,7 @@ export const VOICE_STYLES = [
     voiceId: "MsHBgVs7A2gIyIaY",
     voiceName: "Tamsin",
     accent: "UK",
-    defaultSample: "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
+    defaultSample: "Hold this effort for two more minutes, then we check the numbers.",
     config: { padding_bonus: 0.1, temp: 0.5 },
   },
   {
@@ -70,7 +69,7 @@ export const VOICE_STYLES = [
     voiceId: "vjFyp2BcCyTlUmYb",
     voiceName: "Everly",
     accent: "US",
-    defaultSample: "No rush at all. Just light feet and easy breathing along the canal.",
+    defaultSample: "No rush at all. Just light feet and easy breathing.",
     config: { padding_bonus: 0.3, temp: 0.65 },
   },
   {
@@ -141,7 +140,7 @@ export function resolveVoice({ voiceId, style, coach } = {}) {
       return { voiceId: preset.voiceId, styleId: preset.id, config: preset.config };
     }
   }
-  // 3. Coach object or coach id/name lookup
+  // 3. Coach object (a custom coach keeps its stored voice) or coach id/name lookup
   const coachVoiceId = typeof coach === "object" && coach?.gradiumVoiceId;
   if (typeof coachVoiceId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(coachVoiceId)) {
     const matched = STYLE_BY_VOICE_ID.get(coachVoiceId);
@@ -275,72 +274,6 @@ export async function synthesizeSpeech({
     styleId: resolved.styleId,
     latencyMs: Date.now() - startedAt,
   };
-}
-
-/**
- * Optional Gradium Voice Design hook: creates a bespoke voice from a text prompt
- * and converts the first ready candidate into a permanent library voice uid.
- */
-export async function designCustomVoice({ prompt, name, language = "en", timeoutMs = 15000 } = {}) {
-  const apiKey = process.env.GRADIUM_API_KEY;
-  if (!apiKey || !prompt) return null;
-  try {
-    const createRes = await fetch(`${GRADIUM_API_BASE}/voice-generator/embeddings`, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        "x-api-key": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        prompt: String(prompt).slice(0, 400),
-        language,
-        n_samples: 1,
-      }),
-    });
-    if (!createRes.ok) return null;
-    const { embeddings } = await createRes.json();
-    const candidateId = embeddings?.[0]?.embedding_id;
-    if (!candidateId) return null;
-
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const pollRes = await fetch(
-        `${GRADIUM_API_BASE}/voice-generator/embeddings?embedding_id=${encodeURIComponent(candidateId)}`,
-        {
-          redirect: "error",
-          signal: AbortSignal.timeout(5000),
-          headers: { "x-api-key": apiKey },
-        },
-      );
-      if (!pollRes.ok) continue;
-      const polled = await pollRes.json();
-      if (polled.embeddings?.[0]?.ready) {
-        const convertRes = await fetch(`${GRADIUM_API_BASE}/voices/from-embedding`, {
-          method: "POST",
-          redirect: "error",
-          signal: AbortSignal.timeout(8000),
-          headers: {
-            "x-api-key": apiKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            voxium_embedding_id: candidateId,
-            name: String(name || "David Custom Coach").slice(0, 60),
-            description: String(prompt).slice(0, 200),
-          }),
-        });
-        if (!convertRes.ok) return null;
-        const converted = await convertRes.json();
-        return converted?.uid || null;
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  }
 }
 
 /**

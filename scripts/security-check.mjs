@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 
 import { allowed, authenticated, sameOrigin } from "../server/beta-auth.mjs";
 import {
-  createCustomCoach,
-  generateCoachCelebrationClip,
+  coachJob,
+  customCoachRequest,
   MAX_CUSTOM_COACHES,
 } from "../server/coaches.mjs";
 import { sanitizeSvg } from "../server/espresso.mjs";
@@ -25,11 +25,6 @@ import {
   isSameOriginRequest,
   timingSafeEqualStrings,
 } from "../server/security.mjs";
-import {
-  getLiveSeries,
-  normalizeSessionId,
-  recordTelemetry,
-} from "../server/telemetry.mjs";
 
 import apiCoaches from "../api/coaches.js";
 import apiCustomCoach from "../api/custom-coach.js";
@@ -348,37 +343,21 @@ await test("Gradium resolveVoice does not reflect arbitrary style into styleId",
   assert.equal(customRes.styleId, "custom");
 });
 
-await test("Coaches store caps MAX_CUSTOM_COACHES and blocks path traversal / SVG data URIs", async () => {
+await test("Custom coach requests cap the roster and reject bad names, voices, photos and job ids", async () => {
   assert.equal(MAX_CUSTOM_COACHES, 20);
-  await assert.rejects(() => createCustomCoach({ name: "   " }), { status: 400 });
-  await assert.rejects(
-    () => createCustomCoach({ name: "Test", gradiumVoiceId: "../etc/passwd" }),
+  const requestId = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  assert.throws(() => customCoachRequest({ requestId, name: "   ", vibe: "Calm" }), { status: 400 });
+  assert.throws(() => customCoachRequest({ requestId: "../x", name: "Test", vibe: "Calm" }), { status: 400 });
+  assert.throws(() => customCoachRequest({ requestId, name: "Test", vibe: "Calm", voiceStyle: "evil\r\nX: y" }), { status: 400 });
+  assert.throws(
+    () => customCoachRequest({ requestId, name: "Test", vibe: "Calm", photo: { mimeType: "image/svg+xml", data: "PHN2Zy8+" } }),
     { status: 400 },
   );
-  const clipTraversal = await generateCoachCelebrationClip({
-    id: "evil",
-    name: "Evil",
-    figure: "assets/coaches/../../../.env",
-  });
-  assert.equal(clipTraversal, null);
-  const clipSvg = await generateCoachCelebrationClip({
-    id: "evil2",
-    name: "Evil2",
-    figure: "data:image/svg+xml;base64,PHN2Zy8+",
-  });
-  assert.equal(clipSvg, null);
-});
-
-await test("Telemetry validates sessionId/HR, clamps distanceKm, and avoids read-only Map bloat", () => {
-  assert.throws(() => normalizeSessionId("../bad", { strict: true }), { status: 400 });
-  assert.throws(() => recordTelemetry({ sessionId: "sec-test", hr: 500 }), { status: 400 });
-  const pt = recordTelemetry({ sessionId: "sec-test", hr: 150, distanceKm: 999999 });
-  assert.equal(pt.distanceKm, 500);
-  // Read-only calls with hundreds of random IDs should succeed without error
-  for (let i = 0; i < 250; i++) {
-    const s = getLiveSeries(`readonly-probe-${i}`);
-    assert.equal(s.mode, "demo_live");
-  }
+  assert.throws(
+    () => customCoachRequest({ requestId, name: "Test", vibe: "Calm", photo: { mimeType: "image/png", data: "PHN2Zy8+PHN2Zy8+" } }),
+    { status: 400 },
+  );
+  assert.equal((await coachJob("athlete", "../../.env")).status, "failed");
 });
 
 await test("Every Vercel api/*.js route enforces 401 auth, 403 origin, 415 CT, 413 body cap & security headers", async () => {
@@ -614,7 +593,7 @@ try {
     const rCustomBig = await fetch(`${baseUrl}/api/coaches/custom`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Big", appearance: "x".repeat(260_000) }),
+      body: JSON.stringify({ name: "Big", appearance: "x".repeat(8_100_000) }),
     });
     assert.equal(rCustomBig.status, 413);
   });

@@ -1,3 +1,5 @@
+import { owner } from "./workout.js";
+import { findCoach } from "../server/coaches.mjs";
 import { synthesizeSpeech } from "../server/gradium.mjs";
 import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
 import {
@@ -29,7 +31,8 @@ export default async function tts(req, res) {
       text: input.text,
       voiceId: input.voiceId,
       style: input.style || input.voiceStyle,
-      coach: input.coach,
+      // The client sends the coach id; a custom coach speaks with its stored voice.
+      coach: (await findCoach(owner(req), input.coach)) || input.coach,
       outputFormat: input.format || input.outputFormat || "wav",
     });
     res.setHeader("Content-Type", result.contentType);
@@ -40,7 +43,7 @@ export default async function tts(req, res) {
   } catch (error) {
     const status = error?.status || 502;
     return res.status(status).json({
-      error: status < 500 ? error.message : "Voice synthesis failed.",
+      error: status < 500 ? error.message : "David couldn't speak that. Try again.",
     });
   } finally {
     limit.release();

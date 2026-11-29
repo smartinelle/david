@@ -1,5 +1,5 @@
 import {owner} from "./workout.js";
-import { CoachError, coachTurn } from "../server/coach.mjs";
+import { coachTurn } from "../server/coach.mjs";
 import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
 import {
   applySecurityHeaders,
@@ -25,14 +25,12 @@ export default async function turn(req, res) {
     if (!check.ok) return res.status(check.status).json({ error: check.error });
     return res.status(200).json(await coachTurn(check.body,owner(req)));
   } catch (error) {
-    return res
-      .status(error instanceof CoachError ? error.status : 502)
-      .json({
-        error:
-          error instanceof CoachError
-            ? error.message
-            : "Could not reach the coach. Try again.",
-      });
+    // Client errors (bad coach, bad record id, conflicts) keep their status and
+    // message; anything else gets one generic sentence.
+    const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
+    return res.status(status).json({
+      error: status < 500 ? error.message : "David couldn't answer that. Try again.",
+    });
   } finally {
     limit.release();
   }
