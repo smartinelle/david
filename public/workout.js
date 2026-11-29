@@ -176,7 +176,7 @@ function workoutClient({ onChange, onError }) {
         notify();
       },
       (err) => {
-        gpsStatus = err.code === 1 ? "Allow location access for David or this browser to record your route." : "Waiting for a GPS signal…";
+        gpsStatus = err.code === 1 ? "Turn on location to record your route." : "Waiting for a GPS signal…";
         notify();
       },
       { enableHighAccuracy: true, maximumAge: 0 },

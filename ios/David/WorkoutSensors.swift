@@ -224,7 +224,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
             }
         }
     }
-    func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){if (error as? CLError)?.code == .denied {status("Location permission needed")}}
+    func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){if (error as? CLError)?.code == .denied {status("Turn on location to record your route.")}}
     func centralManagerDidUpdateState(_ central:CBCentralManager){
         guard wantsHR else { return }
         switch central.state {

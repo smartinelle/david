@@ -31,10 +31,12 @@ const voiceIsApiError = (error) => Boolean(window.davidApi && error instanceof w
 const voiceFallbackMessage = () =>
   window.davidApi?.GENERIC || "David couldn't answer just now. Try again.";
 
-// Shared by window.davidVoice.setCoach: the coach for the next session, and
-// everything that is running and has to stop when the coach changes.
+// Shared by window.davidVoice: the coach for the next session, whether the
+// runner muted the microphone, and everything that is running and has to stop
+// when the coach changes.
 const voiceRegistry = {
   coachId: null,
+  muted: false,
   sessions: new Set(),
   players: new Set(),
 };
@@ -424,11 +426,16 @@ function nativeVoiceSession(bridge, options) {
       if (!coach) return;
       activeCoach = coach;
       onState("connecting");
-      bridge.postMessage({ action: "start", coach, sport: sport(), chatStartedAt: chatStartedAt() });
+      bridge.postMessage({ action: "start", coach, sport: sport(), chatStartedAt: chatStartedAt(), muted: voiceRegistry.muted });
+      // Older app builds ignore `muted` on start; the separate message covers them.
+      if (voiceRegistry.muted) bridge.postMessage({ action: "mute", muted: true });
     },
     stop() {
       activeCoach = null;
       bridge.postMessage({ action: "stop" });
+    },
+    setMuted(muted) {
+      bridge.postMessage({ action: "mute", muted });
     },
   };
   voiceRegistry.sessions.add(session);
@@ -506,6 +513,10 @@ function voiceSession(options = {}) {
       }
 
       session.stream = stream;
+      // A muted (disabled) track delivers silence: the streaming recognizer keeps
+      // its connection and hears nothing, the recorder hears no speech.
+      session.capturing = true;
+      stream.getAudioTracks().forEach((track) => (track.enabled = !voiceRegistry.muted));
       if (window.davidGradiumReady && session.context.audioWorklet) {
         try {
           await streamingVoice(session, stream, {
@@ -536,7 +547,8 @@ function voiceSession(options = {}) {
 
       const listen = () => {
         if (current !== session) return;
-        stream.getAudioTracks().forEach((track) => (track.enabled = true));
+        session.capturing = true;
+        stream.getAudioTracks().forEach((track) => (track.enabled = !voiceRegistry.muted));
         const recorder = new MediaRecorder(
           stream,
           mimeType ? { mimeType } : undefined,
@@ -562,6 +574,7 @@ function voiceSession(options = {}) {
             listen();
             return;
           }
+          session.capturing = false;
           stream.getAudioTracks().forEach((track) => (track.enabled = false));
           emitAmp(0);
           onState?.("reply");
@@ -660,7 +673,15 @@ function voiceSession(options = {}) {
   });
   window.addEventListener("pagehide", stop);
 
-  voiceRegistry.sessions.add({ activeCoach: () => current?.coach || null, stop });
+  voiceRegistry.sessions.add({
+    activeCoach: () => current?.coach || null,
+    stop,
+    setMuted(muted) {
+      // While the recorder waits for a reply its track stays off either way.
+      if (!current?.stream || !current.capturing) return;
+      current.stream.getAudioTracks().forEach((track) => (track.enabled = !muted));
+    },
+  });
   return { start, stop, player: voicePlayer };
 }
 
@@ -685,9 +706,23 @@ function setVoiceCoach(coachId) {
   }
 }
 
+// window.davidVoice.setMicMuted(muted): mute or unmute the microphone of a running
+// session (and of the next one). The session stays connected; it just hears
+// silence. Web: the audio track is disabled. Native: capture sends silence.
+function setVoiceMicMuted(muted) {
+  const next = Boolean(muted);
+  voiceRegistry.muted = next;
+  for (const session of voiceRegistry.sessions) session.setMuted?.(next);
+  return next;
+}
+
 window.davidVoice = Object.freeze({
   setCoach: setVoiceCoach,
+  setMicMuted: setVoiceMicMuted,
   get coachId() {
     return voiceRegistry.coachId;
+  },
+  get micMuted() {
+    return voiceRegistry.muted;
   },
 });

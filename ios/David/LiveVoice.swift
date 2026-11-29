@@ -24,6 +24,9 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
     private var outstandingFrames = 0
     private var microphoneBytes = Data()
     private var echoCancelled = false
+    /// The runner muted the microphone: capture keeps running but only silence is sent,
+    /// so the recognizer stays connected and a half-spoken turn still ends on silence.
+    private var muted = false
     private var state = "off"
     private var lastError: String?
     private var pending: [[String: Any]] = []
@@ -61,6 +64,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
             self.backend = backend
             self.coach = coach
             self.chatStartedAt = chat
+            muted = command["muted"] as? Bool ?? false
             sport = command["sport"] as? String == "ride" ? "ride" : "run"
             lastError = nil
             generation = UUID()
@@ -102,6 +106,9 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
                 }
             }
         case "stop": stop()
+        case "mute":
+            muted = command["muted"] as? Bool ?? false
+            if muted { microphoneBytes.removeAll() }
         case "context":
             // The page keeps a running session on its current chat and sport.
             if let chat = command["chatStartedAt"] as? Double { chatStartedAt = chat }
@@ -146,7 +153,7 @@ final class LiveVoice: NSObject, AVAudioPlayerDelegate {
 
     private func sendAudio(_ data: Data, id: UUID) {
         guard id == generation, let socket, !awaitingFlush, state == "listen" || listeningDuringPlayback else { return }
-        microphoneBytes.append(data)
+        microphoneBytes.append(muted ? Data(count: data.count) : data)
         while microphoneBytes.count >= 3840 {
             let frame = Data(microphoneBytes.prefix(3840))
             microphoneBytes.removeFirst(3840)
