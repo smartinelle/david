@@ -342,7 +342,10 @@ dialog::backdrop {
 .sheet-header h2 { margin: 0; font: 700 22px/28px var(--font-display); letter-spacing: -0.01em; }
 .close-btn { width: 30px; height: 30px; border-radius: 50%; background: var(--v3-fill); color: var(--v3-ink-2); display: grid; place-items: center; }
 .close-btn svg { width: 14px; height: 14px; }
-.sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(-1 * var(--margin)); padding: 0 var(--margin) 8px; }
+.sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 calc(-1 * var(--margin)); padding: 0 var(--margin) 8px; }
+/* Phone feel inside the desktop frame: no classic scrollbars eating the column. */
+.thread, .sheet-scroll, .step-details { scrollbar-width: none; }
+.thread::-webkit-scrollbar, .sheet-scroll::-webkit-scrollbar, .step-details::-webkit-scrollbar { display: none; }
 .sheet-lede { margin: -8px 0 16px; color: var(--v3-ink-2); font-size: 15px; line-height: 20px; }
 .sheet-actions { flex: none; display: grid; gap: 4px; justify-items: center; padding-top: 12px; }
 
