@@ -109,13 +109,14 @@ export const DEFAULT_COACHES = Object.freeze([
   },
 ]);
 
-// Transparent full-body cutouts (public/assets/v3/) and motion sets exist for
-// the built-in coaches only.
+// Transparent full-body cutouts (public/assets/coaches/<id>-cutout.png) and
+// motion sets exist for the built-in coaches only. Generated coaches have a
+// white-background figure and no cutout; clients fall back to `figure`.
 const CUTOUT_COACHES = new Set(["david", "nia", "luca", "mei", "gavid"]);
 const MOTION_COACHES = new Set(["david", "nia", "luca", "mei"]);
 const BUILT_IN = DEFAULT_COACHES.map((coach) => Object.freeze({
   ...coach,
-  ...(CUTOUT_COACHES.has(coach.id) ? { cutout: `assets/v3/${coach.id}-cutout.png` } : {}),
+  ...(CUTOUT_COACHES.has(coach.id) ? { cutout: `assets/coaches/${coach.id}-cutout.png` } : {}),
   motion: MOTION_COACHES.has(coach.id),
 }));
 

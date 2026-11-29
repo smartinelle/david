@@ -120,7 +120,7 @@ export async function stateFor(athlete, { forCoach = false, chatStartedAt = null
   await init();
   const [turns, workouts, plan, days, preference, completed] = await Promise.all([
     forCoach ? null : pool.query(
-      "SELECT workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
+      "SELECT at,workout_id,message,answer FROM david_turns WHERE athlete=$1 ORDER BY at DESC LIMIT 12",
       [athlete],
     ),
     pool.query(
@@ -162,7 +162,7 @@ export async function stateFor(athlete, { forCoach = false, chatStartedAt = null
     weekly,
     ...(!forCoach && {planChart:planTimeline(plan)}),
     plan,
-    ...(!forCoach && {turns: turns.rows.reverse().map(t => ({...t, answer: {...t.answer, chart: publicChart(t.answer.chart)}}))}),
+    ...(!forCoach && {turns: turns.rows.reverse().map(t => ({...t, at: t.at.getTime(), answer: {...t.answer, chart: publicChart(t.answer.chart)}}))}),
     workout: w ? summarize(w, points) : null,
     ...(!forCoach && {workoutHistory: completed.rows.map(({sport, started, elapsed_ms, distance_m, avg_hr, peak_hr}) => ({
       sport, started: started.getTime(), elapsedSeconds: Math.floor(elapsed_ms / 1000), distanceM: distance_m,

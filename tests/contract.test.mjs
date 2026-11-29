@@ -59,6 +59,10 @@ test("history only includes the same coach in the current chat", { skip }, async
   assert.doesNotMatch(niaContext, /Kasimir/);
   assert.deepEqual(said(calls[2]), ["Hello David", "David here, Kasimir. Twenty easy minutes.", "Back to you"]);
   assert.equal(third.coachId, "david");
+  const { stateFor } = await import("../server/workouts.mjs");
+  const turns = (await stateFor(athlete)).turns;
+  assert.deepEqual(turns.map(t => t.answer.coachId), ["david", "nia", "david"]);
+  assert.ok(turns.every(t => Number.isInteger(t.at) && t.at >= chatStartedAt));
   // A new chat starts empty.
   await coachTurn({ coach: "david", text: "Fresh chat", chatStartedAt: Date.now() + 1 }, athlete);
   assert.deepEqual(said(calls[3]), ["Fresh chat"]);
@@ -254,7 +258,7 @@ test("custom coaches sculpt in the background, once per request", { skip }, asyn
   assert.deepEqual(await startCustomCoach(input, athlete), { coachId: first.coachId, status: "ready" });
   const roster = await rosterFor(athlete);
   assert.equal(roster.filter(c => c.id === first.coachId).length, 1);
-  assert.equal(roster.find(c => c.id === "david").cutout, "assets/v3/david-cutout.png");
+  assert.equal(roster.find(c => c.id === "david").cutout, "assets/coaches/david-cutout.png");
   assert.equal(roster.find(c => c.id === "gavid").motion, false);
   assert.equal((await findCoach(athlete, first.coachId)).gradiumVoiceId, "dME3IWyZBvmh1n1q");
 

@@ -48,10 +48,11 @@ Three agents work in parallel on separate branches cut from `feat/v3-sync`. They
 - `generateClip` is removed from the contract.
 
 ### `GET /api/coaches` (P1)
-- Unchanged list shape. Each coach also has `cutout` when a transparent full-body cutout exists (`assets/v3/<id>-cutout.png`, added by P2) and `motion: true|false`.
+- Unchanged list shape. Each coach also has `cutout` when a transparent full-body cutout exists (`assets/coaches/<id>-cutout.png` for david, nia, luca, mei, gavid; generated coaches omit it and the UI uses `figure`) and `motion: true|false`.
 
 ### `GET /api/workout` and `POST /api/workout` (P1)
 - All timestamps are epoch milliseconds, including `workoutHistory[].started` and `recent[].started`.
+- `turns[]` entries carry `at` (epoch ms) and the stored `answer` with `coachId`, so the UI restores only the current coach's turns from the current chat.
 - `workoutHistory[]` entries also carry `avgHr` and `peakHr`.
 - `samples`: invalid points are dropped, not the whole batch. Response `{ saved: true, accepted, rejected }`.
 - `pause`, `resume`, `finish`: response `{ saved: true, workout: { id, status, changed, elapsedMs } }`.

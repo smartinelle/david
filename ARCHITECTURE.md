@@ -32,7 +32,7 @@ Every error is JSON `{ "error": "<short sentence>" }` with no vendor or model na
 | Route | Method | Request | Response |
 | --- | --- | --- | --- |
 | `/api/access` | GET, POST | form `code` | Sign-in page, or a 303 that sets the beta cookie. |
-| `/api/coaches` | GET | none | `{ coaches: Coach[], voiceStyles }`. Built-in coaches carry `cutout` (`assets/v3/<id>-cutout.png`) and `motion` (`true` for david, nia, luca, mei). Custom coaches have `motion: false` and no `cutout`. |
+| `/api/coaches` | GET | none | `{ coaches: Coach[], voiceStyles }`. Built-in coaches carry `cutout` (`assets/coaches/<id>-cutout.png`) and `motion` (`true` for david, nia, luca, mei). Custom coaches have `motion: false` and no `cutout`. |
 | `/api/coaches?portrait=<id>` | GET | none | The custom coach's figure image. |
 | `/api/coaches?job=<coachId>` | GET | none | `{ status: "sculpting" }`, `{ status: "ready", coach }` or `{ status: "failed", error }`. |
 | `/api/coaches/custom` (alias `/api/custom-coach`) | POST | `{ requestId, name, vibe, appearance?, voiceStyle?, photo?: { mimeType, data } }`, body up to 8 MB | **202** `{ coachId, status }`. See "Custom coaches". |
@@ -81,7 +81,7 @@ All timestamps are epoch milliseconds. Speeds in data are metres per second; eve
 | `pause`, `resume`, `finish` | `{ id, expectedChanged }` | `{ saved, workout: { id, status, changed, elapsedMs } }` |
 | `scene` | `{ id \| null, scene }` | `{ saved, scene: { id, title } \| null }` (`null` after a shuffle with no open workout) |
 
-`GET /api/workout` returns `{ weekly, plan, planChart, turns, workout, workoutHistory, recent, sceneCatalog, nextScene, ... }`. `workoutHistory[]` is `{ sport, started, elapsedSeconds, distanceM, avgHr, peakHr }`. A saved plan is only used (in state, by the coach, and when a workout starts) if it was set in the last 12 hours or in the current chat.
+`GET /api/workout` returns `{ weekly, plan, planChart, turns, workout, workoutHistory, recent, sceneCatalog, nextScene, ... }`. `turns[]` (last 12) is `{ at, workout_id, message, answer }` with `at` in epoch ms and the full answer including `coachId`, so the client can restore only the current coach's turns from the current chat. `workoutHistory[]` is `{ sport, started, elapsedSeconds, distanceM, avgHr, peakHr }`. A saved plan is only used (in state, by the coach, and when a workout starts) if it was set in the last 12 hours or in the current chat.
 
 ### Custom coaches
 
@@ -138,3 +138,5 @@ The athlete id is a SHA-256 of the invitation code. In memory only: rate-limit b
 - `GET /api/coaches?job=` for an unknown or lost job returns 200 `{ status: "failed", error }` rather than a 404, so the client has one failure path.
 - `scene` returns `scene: null` after a shuffle with no open workout (there is no scene to name yet). `start` also returns the workout record.
 - `chart.summary` was never produced by the server, so there was nothing to remove.
+- Agreed with P2 after the contract was written: `cutout` is `assets/coaches/<id>-cutout.png` (not `assets/v3/`), and only for david, nia, luca, mei and gavid. Generated coaches have no alpha cutout, so they omit `cutout` and the UI uses `figure`.
+- Agreed with P2: `GET /api/workout` `turns[]` entries carry `at` (epoch ms) and `answer.coachId`.
