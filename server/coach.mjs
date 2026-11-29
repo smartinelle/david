@@ -252,7 +252,7 @@ export async function coachTurn(input, athlete) {
     scenes: sceneTitles,
     selectedSport: input.selectedSport === "ride" ? "ride" : "run",
     lastStartOffer,
-    plan: state.plan,
+    plan: state.plan && { minutes: state.plan.minutes, steps: state.plan.steps, groups: state.plan.groups },
     chartsWithData: {
       hr_comparison: Boolean(w?.hr.length),
       pace_trend: Boolean(w?.speed.length),

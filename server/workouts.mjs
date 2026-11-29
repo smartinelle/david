@@ -91,8 +91,10 @@ export async function storeSceneArt(id, svg) {
   return getSceneArt(id);
 }
 
+// A plan is its timing only. The coach's spoken reply stays out of it, so a
+// different coach never reads another coach's conversation through the plan.
 function planFromAnswer(answer) {
-  return { minutes: answer.planMinutes, steps: answer.planSteps || [], groups: answer.planGroups, description: answer.reply };
+  return { minutes: answer.planMinutes, steps: answer.planSteps || [], groups: answer.planGroups };
 }
 
 // A saved plan only counts if it was set in the current chat or the last

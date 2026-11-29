@@ -43,14 +43,21 @@ function assertShape(answer) {
 
 test("history only includes the same coach in the current chat", { skip }, async (t) => {
   const { coachTurn } = await import("../server/coach.mjs");
-  const calls = stubModel(t, [{ reply: "David here." }, { reply: "Nia here." }, { reply: "David again." }]);
+  const calls = stubModel(t, [
+    { reply: "David here, Kasimir. Twenty easy minutes.", planMinutes: 20, planSteps: ["20 minutes easy"] },
+    { reply: "Nia here." }, { reply: "David again." },
+  ]);
   const athlete = randomUUID(), chatStartedAt = Date.now() - 1000;
   await coachTurn({ coach: "david", text: "Hello David", chatStartedAt }, athlete);
   await coachTurn({ coach: "nia", text: "Hello Nia", chatStartedAt: Date.now() }, athlete);
   const third = await coachTurn({ coach: "david", text: "Back to you", chatStartedAt }, athlete);
   const said = call => call.contents.map(c => c.parts[0].text);
   assert.deepEqual(said(calls[1]), ["Hello Nia"]);
-  assert.deepEqual(said(calls[2]), ["Hello David", "David here.", "Back to you"]);
+  // The shared plan reaches Nia as timing only, never as David's words.
+  const niaContext = calls[1].systemInstruction.parts[0].text;
+  assert.match(niaContext, /20 minutes easy/);
+  assert.doesNotMatch(niaContext, /Kasimir/);
+  assert.deepEqual(said(calls[2]), ["Hello David", "David here, Kasimir. Twenty easy minutes.", "Back to you"]);
   assert.equal(third.coachId, "david");
   // A new chat starts empty.
   await coachTurn({ coach: "david", text: "Fresh chat", chatStartedAt: Date.now() + 1 }, athlete);
