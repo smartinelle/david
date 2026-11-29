@@ -77,7 +77,7 @@
 - **Music comedy beat:** **Quick audio duck / pause**—the epic orchestra abruptly drops down to quiet ambient/ticking as Fynn casually asks a nerdy question mid-breath.
 - **Story beat:**
   - Fynn speaks hands-free: *"David, my heart rate feels way higher today than usual—am I overdoing it this week?"* (or *"How's my heart rate holding up compared to my last runs?"*).
-  - David replies immediately in his custom voice, breaking down the numbers—and **generates a live SVG chart via F13 Espresso** right inside the chat comparing today's live orange HR curve against his 30-day Strava baseline.
+  - David replies immediately in his custom voice, breaking down the numbers (*"You're at 162. Your normal at this pace is 150. Three hard runs in four days—that's why. Look."*)—and **generates a live SVG chart via F13 Espresso** right inside the chat comparing today's live orange HR curve against his 30-day Strava baseline.
 - **Animations & Transitions:**
   - **PiP pop-out / zoom card:** The generated SVG lifts smoothly off the phone (V3 `05`, size **A**) into the large chart card on the right (~780 px wide) with a drop shadow so viewers can actually read it *(Paper: `IG · 02`, transparent overlay)*.
   - **SVG path draw-on:** The live orange line draws itself across the baseline curve in real time (~1s), then snaps neatly back into the phone.
@@ -87,7 +87,7 @@
 ## 0:46–0:55 · Scene 3 — Live Navigation: Question → Google Maps API
 - **Visual:** Fynn finishes the set, shakes out his arms, ready for the final stretch of the workout.
 - **Story beat:** Fynn asks David for a nearby spot for a final push: *"Where's the nearest stairs / hill for a 30-second finisher?"* *(Note: can still swap to the café twist tomorrow if preferred.)*
-- **On-screen:** David calls the **Google Maps API** and answers with an inline **route card** in the chat — mini-map, `Stairs at Böcklerpark · 350 m · 2 min`, `Start route` (V3 `06a`, size **A**). One tap expands it into full-screen live navigation (V3 `06b`). There is no separate Map tab.
+- **On-screen:** David calls the **Google Maps API** and answers (*"Stairs in Böcklerpark. 350 metres. Two minutes. Route's on your screen. Move."*) with an inline **route card** in the chat — mini-map, `Stairs at Böcklerpark · 350 m · 2 min`, `Start route` (V3 `06a`, size **A**). One tap expands it into full-screen live navigation (V3 `06b`). There is no separate Map tab.
 - **Music & SFX:** Right as the route locks in, the **epic orchestra surges back in**!
 - **Animations & Transitions:**
   - **Route card drops into the chat** + **animated route polyline trace** + **pin bounce**, then the card expands to full-screen navigation.
@@ -101,7 +101,7 @@
 - **Visual:** Fynn arrives at the bottom of the stairs/hill from Google Maps. David triggers a spontaneous 30-second all-out finisher: *"30 seconds to the top—everything you've got!"*
 - **Action & Pacing:**
   - Rapid cuts: feet pounding steps, focused face, live HR capsule climbing (`166 → 176 bpm`, ending on the orange peak state with `4:05 /km` — Paper: `IG · 03`, transparent overlay).
-  - Halfway up, Fynn slows for a split second → animated **David** pops in at the corner for one last push → Fynn powers over the top, throws arms up!
+  - Halfway up, Fynn slows for a split second → animated **David** pops in at the corner for one last push (*"Halfway. Don't you dare stop. GO!"*) → Fynn powers over the top, throws arms up!
 - **Celebration beat:** Fynn taps to end the session → **David's 4-second celebration jump animation** plays in the corner as the orchestral track lands on a triumphant final chord.
 
 ---
