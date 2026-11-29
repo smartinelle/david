@@ -586,7 +586,7 @@
     $("nav-name").textContent = c.name;
     $("coach-switch").setAttribute("aria-label", "Coach: " + c.name + ". Change coach");
     $("message").placeholder = "Ask " + c.name.split(" ")[0];
-    greeting.textContent = GREETINGS[c.id] || "Hi, it’s " + c.name + ". What would you like to do today?";
+    greeting.textContent = (isPreset(c) && GREETINGS[c.id]) || "Hi, it’s " + c.name.split(" ")[0] + ". What would you like to do today?";
     const homeFigure = $("home-figure");
     const homeSrc = cutoutFor(c);
     if (homeFigure.getAttribute("src") !== homeSrc) {
