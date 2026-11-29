@@ -215,9 +215,82 @@
     if (force || near) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
   }
 
+  // ---------------------------------------------------------------- home
+  // The empty chat is home: the full figure, the greeting, Start a run and the
+  // composer. app[data-home] is pending (first load, invisible), on, leaving, off.
+  let homeTimer = null;
+  let quietHome = false;
+
   function hideGreeting() {
-    greeting.hidden = true;
+    const state = app.dataset.home;
+    if (state === "off" || state === "leaving") return;
+    clearTimeout(homeTimer);
+    if (state !== "on" || quietHome || prefersReducedMotion() || document.hidden) {
+      app.dataset.home = "off";
+      return;
+    }
+    app.dataset.home = "leaving";
+    homeTimer = setTimeout(() => { if (app.dataset.home === "leaving") app.dataset.home = "off"; }, 280);
   }
+
+  function showHome() {
+    clearTimeout(homeTimer);
+    $("home-start").disabled = false;
+    renderHomeSub();
+    app.dataset.home = "on";
+  }
+
+  function settleHome() {
+    if (app.dataset.home === "pending") {
+      if (thread.childElementCount) app.dataset.home = "off";
+      else showHome();
+    }
+  }
+
+  const homeDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+  const homeDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  function relativeDay(ms) {
+    const then = new Date(ms);
+    if (Number.isNaN(then.getTime())) return "";
+    const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((startOf(new Date()) - startOf(then)) / 86400000);
+    if (days <= 0) return "today";
+    if (days === 1) return "yesterday";
+    if (days < 7) return homeDay.format(then);
+    return homeDate.format(then);
+  }
+
+  // One quiet line of real history, or nothing at all.
+  function renderHomeSub() {
+    const data = records.data;
+    const sub = $("home-sub");
+    const parts = [];
+    const last = data?.workoutHistory?.[0];
+    if (last) {
+      const day = relativeDay(typeof last.started === "string" && /^\d+$/.test(last.started) ? Number(last.started) : last.started);
+      const what = last.sport === "ride" ? "Last ride" : "Last run";
+      if (day) parts.push(what + " " + day);
+      if (last.distanceM >= 50) parts.push(km(last.distanceM) + " km");
+      else if (last.elapsedSeconds >= 60) parts.push(clock(last.elapsedSeconds));
+    }
+    const week = (data?.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    if (week > 0 && (!last || week - (last.distanceM || 0) / 1000 > 0.05)) parts.push(week.toFixed(1) + " km this week");
+    sub.textContent = parts.join(" · ");
+    sub.hidden = !parts.length;
+  }
+
+  $("home-start").onclick = () => {
+    if (workout || $("home-start").disabled) return;
+    $("home-start").disabled = true;
+    startWorkout("run");
+    // The live view takes over once the workout exists; re-enable if it never does.
+    setTimeout(() => { $("home-start").disabled = false; }, 4000);
+  };
+  $("home-figure").addEventListener("load", (event) => event.target.classList.add("is-loaded"));
+  $("home-figure").addEventListener("error", (event) => {
+    const fallback = safeMediaUrl(currentCoach().figure, "");
+    if (fallback && event.target.getAttribute("src") !== fallback) event.target.src = fallback;
+  });
 
   function appendUser(text) {
     if (!text) return;
@@ -500,8 +573,8 @@
     persistChat();
     runCards.clear();
     lastCoachLine = { text: "", at: 0 };
-    thread.replaceChildren(greeting);
-    greeting.hidden = false;
+    thread.replaceChildren();
+    showHome();
     $("message").value = "";
     syncControls();
   }
@@ -513,7 +586,16 @@
     $("nav-name").textContent = c.name;
     $("coach-switch").setAttribute("aria-label", "Coach: " + c.name + ". Change coach");
     $("message").placeholder = "Ask " + c.name.split(" ")[0];
-    greeting.textContent = GREETINGS[c.id] || "Hi, it’s " + c.name + ". What would you like to do today?";
+    greeting.textContent = (isPreset(c) && GREETINGS[c.id]) || "Hi, it’s " + c.name.split(" ")[0] + ". What would you like to do today?";
+    const homeFigure = $("home-figure");
+    const homeSrc = cutoutFor(c);
+    if (homeFigure.getAttribute("src") !== homeSrc) {
+      homeFigure.classList.remove("is-loaded");
+      homeFigure.src = homeSrc;
+      if (homeFigure.complete && homeFigure.naturalWidth) homeFigure.classList.add("is-loaded");
+    }
+    homeFigure.alt = c.name;
+    homeFigure.parentElement.classList.toggle("is-figure", !isPreset(c) && !c.cutout);
     $("profile-coach-avatar").src = avatar;
     // Custom coaches only have a full figure: zoom the round avatar onto the head.
     for (const img of [$("nav-face"), $("profile-coach-avatar")]) img.parentElement.classList.toggle("is-figure", !isPreset(c));
@@ -1107,7 +1189,7 @@
     parts.push(clock(elapsedSeconds(w)));
     card.meta.textContent = parts.join(" · ");
     const points = trackPoints(w, sensor);
-    card.svg.hidden = points.length < 2;
+    card.svg.toggleAttribute("hidden", points.length < 2); // SVG elements have no .hidden property
     if (points.length >= 2) {
       const lats = points.map((p) => p[0]);
       const lons = points.map((p) => p[1]);
@@ -1195,9 +1277,10 @@
     const ride = w.sport === "ride";
     const speed = speedReading(w, sensor);
     renderLiveClock();
-    $("live-hero").textContent = ride
-      ? (speed != null ? (speed * 3.6).toFixed(1) : "—")
-      : (speed != null && speed > 0.3 ? pace(Math.round(1000 / speed)) : "—");
+    // No reading yet: a dim placeholder in the numeral's own shape, never a number.
+    const reading = ride ? speed != null : speed != null && speed > 0.3;
+    $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
+    $("live-hero").classList.toggle("is-empty", !reading);
     $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
     $("live-hr-cell").hidden = !liveHr;
     $("live-hr").textContent = liveHr || "";
@@ -1446,6 +1529,7 @@
     if (restored) return;
     restored = true;
     const coachId = preferredCoach || currentCoach().id;
+    quietHome = true; // restored history replaces home without the exit animation
     for (const t of data.turns || []) {
       const answer = t.answer || {};
       if (answer.coachId && answer.coachId !== coachId) continue;
@@ -1458,6 +1542,7 @@
       appendUser(t.message);
       appendCoachTurn(answer, true);
     }
+    quietHome = false;
     scrollThread(true);
   }
 
@@ -1502,7 +1587,9 @@
     if (mapView.open) drawTrack(points, plannedRoute, preview);
 
     maybeSpeedCue(workout);
-    const week = (data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    $("home-start").hidden = Boolean(workout);
+    if (app.dataset.home !== "off") renderHomeSub();
+    const week =(data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
     $("profile-week").textContent = week > 0 ? week.toFixed(1) + " km this week" : "No workouts this week";
     syncMode();
     syncControls();
@@ -1518,6 +1605,28 @@
     if (!$("workout-banner").hidden) syncMode();
   }, 1000);
 
+  // ---------------------------------------------------------------- keyboard
+  // iOS keeps the layout viewport when the keyboard opens and shrinks only the
+  // visual one, so fit the full-bleed app to what is visible: the composer stays
+  // above the keyboard and the chrome never scrolls away.
+  const visual = window.visualViewport;
+  const framed = matchMedia("(min-width: 501px) and (min-height: 600px)");
+  if (visual) {
+    const root = document.documentElement.style;
+    const fitKeyboard = () => {
+      const keyboard = !framed.matches && Math.abs(visual.scale - 1) < 0.01 && innerHeight - visual.height > 120;
+      if (keyboard) {
+        root.setProperty("--kb-h", Math.round(visual.height) + "px");
+        root.setProperty("--kb-y", Math.round(visual.offsetTop) + "px");
+      } else {
+        root.removeProperty("--kb-h");
+        root.removeProperty("--kb-y");
+      }
+    };
+    visual.addEventListener("resize", fitKeyboard);
+    visual.addEventListener("scroll", fitKeyboard);
+  }
+
   // ---------------------------------------------------------------- init
   applyCoach();
   syncControls();
@@ -1526,5 +1635,7 @@
   records.refresh().catch((error) => {
     if (!records.data) $("workout-history-empty").textContent = "Couldn’t load your workouts.";
     showError(error.message);
-  });
+  }).finally(settleHome);
+  // A slow network never leaves the screen blank: home appears after a beat.
+  setTimeout(settleHome, 1200);
 })();
