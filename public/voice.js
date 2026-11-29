@@ -399,20 +399,33 @@ function createVoicePlayer({ onAmplitude, onSpeakingChange, onError } = {}) {
       const audioCtx = await running();
       if (!audioCtx) throw new Error("AudioContext unavailable");
       if (jobId !== activeJobId || controller.signal.aborted) return { source: "aborted" };
-      const response = previewAsset
-        ? await voiceApiRequest(previewAsset, { signal: controller.signal, raw: true })
-        : await voiceApiRequest("/api/tts", {
-            json: {
-              text: cleanText,
-              ...(voiceId ? { voiceId } : {}),
-              ...(style ? { style } : {}),
-              ...(coach ? { coach } : {}),
-              format: "pcm_24000",
-              stream: true,
-            },
-            signal: controller.signal,
-            raw: true,
-          });
+      const synthesize = () =>
+        voiceApiRequest("/api/tts", {
+          json: {
+            text: cleanText,
+            ...(voiceId ? { voiceId } : {}),
+            ...(style ? { style } : {}),
+            ...(coach ? { coach } : {}),
+            format: "pcm_24000",
+            stream: true,
+          },
+          signal: controller.signal,
+          raw: true,
+        });
+      let response;
+      if (previewAsset) {
+        response = await voiceApiRequest(previewAsset, { signal: controller.signal, raw: true });
+      } else {
+        try {
+          response = await synthesize();
+        } catch (error) {
+          // One quick retry for a passing upstream failure (not for "not configured" or limits).
+          if (!(voiceIsApiError(error) && error.status >= 500 && error.status !== 503)) throw error;
+          await voiceDelay(250);
+          if (jobId !== activeJobId || controller.signal.aborted) return { source: "aborted" };
+          response = await synthesize();
+        }
+      }
       if (jobId !== activeJobId || controller.signal.aborted) return { source: "aborted" };
       const type = response.headers.get("content-type") || "";
       const source = type.startsWith("audio/pcm")
