@@ -178,9 +178,12 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
                 guard let self else { return }
                 self.uploading = false
                 guard self.owner == boundOwner else { return }
-                let saved = (response as? HTTPURLResponse)?.statusCode == 200
-                self.nextUpload = Date().addingTimeInterval(saved ? 5 : 15)
-                if saved { self.acknowledgeVoiceSamples(batch) }
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let saved = status == 200
+                // A batch the server refused cannot succeed later; drop it so newer samples upload.
+                let refused = (400..<500).contains(status) && ![401, 408, 429].contains(status)
+                self.nextUpload = Date().addingTimeInterval(saved || refused ? 5 : 15)
+                if saved || refused { self.acknowledgeVoiceSamples(batch) }
             }
         }.resume()
     }
@@ -221,7 +224,7 @@ final class WorkoutSensors: NSObject, CLLocationManagerDelegate, CBCentralManage
             }
         }
     }
-    func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){if (error as? CLError)?.code == .denied {status("Location permission needed")}}
+    func locationManager(_ manager:CLLocationManager,didFailWithError error:Error){if (error as? CLError)?.code == .denied {status("Turn on location to record your route.")}}
     func centralManagerDidUpdateState(_ central:CBCentralManager){
         guard wantsHR else { return }
         switch central.state {

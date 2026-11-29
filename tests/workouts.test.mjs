@@ -42,8 +42,11 @@ test(
       speed: 7,
       accuracy: 4,
     }));
-    await changeWorkout(a, { id, action: "samples", points: [{...points[0], id: randomUUID(), at: t - 60000}, ...points] });
-    await changeWorkout(a, { id, action: "samples", points });
+    assert.deepEqual(
+      await changeWorkout(a, { id, action: "samples", points: [{...points[0], id: randomUUID(), at: t - 60000}, ...points] }),
+      { saved: true, accepted: 2, rejected: 1 },
+    );
+    assert.deepEqual(await changeWorkout(a, { id, action: "samples", points }), { saved: true, accepted: 2, rejected: 0 });
     await assert.rejects(changeWorkout(b, { id, action: "samples", points }), {
       status: 404,
     });
@@ -90,10 +93,13 @@ test(
     await changeWorkout(a, { action: "start", id: randomUUID(), sport: "run" });
     assert.deepEqual((await stateFor(a)).workoutHistory, [{
       sport: "ride",
-      started: new Date(t),
+      started: t,
       elapsedSeconds: Math.floor(synced.workout.elapsedMs / 1000),
       distanceM: synced.workout.distanceM,
+      avgHr: 145,
+      peakHr: 146,
     }]);
+    assert.equal(typeof (await stateFor(a)).recent[0].started, "number");
     assert.deepEqual((await stateFor(b)).workoutHistory, []);
   },
 );

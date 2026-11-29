@@ -1,7 +1,6 @@
 import { owner } from "./workout.js";
-import { createCustomCoach } from "../server/coaches.mjs";
-import { resolveVoice } from "../server/gradium.mjs";
-import { authenticated, sameOrigin } from "../server/beta-auth.mjs";
+import { customCoachRequest, startCustomCoach } from "../server/coaches.mjs";
+import { requireAuth } from "../server/beta-auth.mjs";
 import {
   applySecurityHeaders,
   enforceLimit,
@@ -11,45 +10,35 @@ import {
 export default async function customCoach(req, res) {
   applySecurityHeaders(res, { isHttps: true, isApi: true });
   if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
-  if (!authenticated(req)) {
-    return res.status(401).json({ error: "Reopen David and enter your beta invitation code." });
-  }
-  if (!sameOrigin(req)) return res.status(403).json({ error: "Origin mismatch." });
+  if (!requireAuth(req, res)) return;
   const ct = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
   if (ct !== "application/json") {
     return res.status(415).json({ error: "Use JSON." });
+  }
+
+  // Photos travel as base64 (up to 6 MB of text), so this route allows 8 MB.
+  const check = validatePlainJsonBody(req, 8_000_000);
+  if (!check.ok) return res.status(check.status).json({ error: check.error });
+  // A form mistake (no name, an unreadable photo) is answered before the
+  // limit, so fixing it never uses up one of the runner's sculpts.
+  try {
+    customCoachRequest(check.body);
+  } catch (error) {
+    return res.status(error?.status === 400 ? 400 : 502).json({
+      error: error?.status === 400 ? error.message : "Couldn't start sculpting that coach. Try again.",
+    });
   }
 
   const limit = enforceLimit(req, res, "customCoach");
   if (!limit.ok) return res.status(limit.status).json({ error: limit.error });
 
   try {
-    const check = validatePlainJsonBody(req, 250_000);
-    if (!check.ok) return res.status(check.status).json({ error: check.error });
-    const input = check.body;
-    const voice = resolveVoice({
-      voiceId: input.gradiumVoiceId || input.voiceId,
-      style: input.voiceStyle,
-    });
-    const created = await createCustomCoach({
-      name: input.name,
-      vibe: input.vibe,
-      appearance: input.appearance,
-      voiceStyle: voice.styleId,
-      gradiumVoiceId: voice.voiceId,
-      role: input.role,
-      tagline: input.tagline,
-      hue: input.hue,
-      generateClip: Boolean(input.generateClip),
-    }, owner(req));
-    return res.status(201).json({
-      coach: { ...created, voiceId: voice.voiceId, voiceStyle: voice.styleId },
-      voiceId: voice.voiceId,
-    });
+    // Sculpting runs in the background; the client polls GET /api/coaches?job=<coachId>.
+    return res.status(202).json(await startCustomCoach(check.body, owner(req)));
   } catch (error) {
-    const status = error?.status || 502;
+    const status = Number.isInteger(error?.status) && error.status >= 400 && error.status < 600 ? error.status : 502;
     return res.status(status).json({
-      error: status < 500 ? error.message : "Could not create custom coach. Try again.",
+      error: status < 500 ? error.message : "Couldn't start sculpting that coach. Try again.",
     });
   } finally {
     limit.release();

@@ -5,8 +5,22 @@ import {sanitizeSvg} from './espresso.mjs';
 const colors = {orange:'#ff5a1f',blue:'#365fc9',green:'#28805b',purple:'#7854b3'};
 export const chartColors = Object.keys(colors);
 
+// Plot area inside each chart's SVG viewBox, so clients can place a playhead
+// or overlay without reverse-engineering the drawing.
+export const LINE_PLOT = Object.freeze({left: 42, right: 287, top: 21, bottom: 94});
+export const PLAN_PLOT = Object.freeze({left: 8, right: 312, top: 12, bottom: 62});
+const PLAN_HEIGHTS = {easy: 16, steady: 33, hard: 50};
+
+// Shape every chart the same way before it leaves the server, including
+// snapshots stored by older builds (which may carry an internal art prompt).
+export function publicChart(chart) {
+  if (!chart || typeof chart !== 'object') return null;
+  const {artPrompt, summary, ...rest} = chart;
+  return {...rest, plot: rest.plot || {...(rest.metric === 'session_plan' ? PLAN_PLOT : LINE_PLOT)}};
+}
+
 export function reviseChart(original, parentTurnId, {color, title} = {}) {
-  const {artPrompt, illustrationTurnId, ...chart} = original;
+  const {illustrationTurnId, series, ...chart} = publicChart(original);
   const previous = Object.hasOwn(colors, chart.color) ? chart.color : 'orange';
   const next = Object.hasOwn(colors, color) ? color : previous;
   const svg = sanitizeSvg(chart.svg);
@@ -85,12 +99,14 @@ export function planTimeline(plan) {
   const endLabel = total % 60 ? Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0') : plan.minutes + ' min';
   let elapsed=0;
   const marks=blocks.map(({seconds,effort})=>{
-    const height={easy:16,steady:33,hard:50}[effort];
-    const x=8+304*elapsed/total;
+    const {left, right, bottom} = PLAN_PLOT, width = right - left;
+    const height=PLAN_HEIGHTS[effort];
+    const x=left+width*elapsed/total;
     elapsed+=seconds;
-    return '<rect x="'+x.toFixed(2)+'" y="'+(62-height)+'" width="'+(304*seconds/total).toFixed(2)+'" height="'+height+'" fill="'+(effort==='easy'?'#c2bcb1':'#ff5a1f')+'"/>';
+    return '<rect x="'+x.toFixed(2)+'" y="'+(bottom-height)+'" width="'+(width*seconds/total).toFixed(2)+'" height="'+height+'" fill="'+(effort==='easy'?'#c2bcb1':'#ff5a1f')+'"/>';
   }).join('');
-  return {title:'Session plan',metric:'session_plan',source:'plan',totalSeconds:total,phases:blocks,subtitle:plan.steps.join(' · '),
+  return {title:'Session plan',metric:'session_plan',source:'plan',totalSeconds:total,
+    phases:blocks.map(({seconds, effort}) => ({seconds, effort})),subtitle:plan.steps.join(' · '),
     svg:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84">'+marks+'<text x="8" y="80" font-size="11">0</text><text x="312" y="80" text-anchor="end" font-size="11">'+endLabel+'</text></svg>',
-    illustration:null};
+    plot:{...PLAN_PLOT}, illustration:null};
 }

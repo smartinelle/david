@@ -1,250 +1,314 @@
-// DAVID Running Coach — V2 Editorial Minimal Frontend Controller (zero dependencies)
-// Aligns strictly with @backend API contract (#12), @characters welcome entrance (#20),
-// and @designer Paper Pro V2 spec (#21, #22).
-
+// David V3 controller: chat is home, workouts switch to black workout mode.
+// Zero dependencies. Every request goes through window.davidApi.request.
 (() => {
   const $ = (id) => document.getElementById(id);
+  const api = window.davidApi;
+  const svgNamespace = "http://www.w3.org/2000/svg";
 
-  function coachSubtitle(coach) {
-    return coach.custom ? coach.tagline || coach.role || "Custom coach" : coach.role;
+  function symbolIcon(id) {
+    const svg = document.createElementNS(svgNamespace, "svg");
+    const use = document.createElementNS(svgNamespace, "use");
+    svg.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", "#" + id);
+    svg.append(use);
+    return svg;
   }
+  const store = {
+    get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+    set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
+  };
 
-  // Fallback defaults in case /api/coaches is still loading
+  // Custom coach figures are generated on a light studio backdrop, not as a
+  // cutout. Lift the figure off it once per image: flood-fill the backdrop from
+  // the border (light, unsaturated pixels), feather the edge, and swap every
+  // <img> showing that portrait to the transparent PNG. No figure in a box.
+  const PORTRAIT_PREFIX = "/api/coaches?portrait=";
+  const matted = new Map(); // portrait url -> Promise<dataURL|null>
+  function matteFigure(src, img) {
+    if (!matted.has(src)) {
+      matted.set(src, new Promise((resolve) => {
+        try {
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h) return resolve(null);
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          const g = canvas.getContext("2d", { willReadFrequently: true });
+          g.drawImage(img, 0, 0);
+          const image = g.getImageData(0, 0, w, h);
+          const d = image.data;
+          // Backdrop brightness from the border, so a grey or white studio both work.
+          let sum = 0, n = 0;
+          for (let x = 0; x < w; x += 8) for (const y of [2, h - 3]) { const i = (y * w + x) * 4; sum += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; }
+          const floor = Math.max(170, sum / n - 26);
+          const isBackdrop = (i) => {
+            const r = d[i], gr = d[i + 1], b = d[i + 2];
+            const max = Math.max(r, gr, b), min = Math.min(r, gr, b);
+            return (r + gr + b) / 3 >= floor && max - min <= 22;
+          };
+          const seen = new Uint8Array(w * h);
+          const stack = [];
+          for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+          for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+          while (stack.length) {
+            const p = stack.pop();
+            if (seen[p]) continue;
+            seen[p] = 1;
+            if (!isBackdrop(p * 4)) { seen[p] = 2; continue; } // figure edge
+            d[p * 4 + 3] = 0;
+            const x = p % w, y = (p / w) | 0;
+            if (x > 0) stack.push(p - 1);
+            if (x < w - 1) stack.push(p + 1);
+            if (y > 0) stack.push(p - w);
+            if (y < h - 1) stack.push(p + w);
+          }
+          // Feather: edge pixels next to removed backdrop get half alpha.
+          for (let p = 0; p < w * h; p++) {
+            if (seen[p] !== 2) continue;
+            const x = p % w;
+            const near = (x > 0 && d[(p - 1) * 4 + 3] === 0) || (x < w - 1 && d[(p + 1) * 4 + 3] === 0) ||
+              (p >= w && d[(p - w) * 4 + 3] === 0) || (p < w * (h - 1) && d[(p + w) * 4 + 3] === 0);
+            if (near) d[p * 4 + 3] = 140;
+          }
+          // Only use the matte if it removed a real backdrop and kept a real figure.
+          let clear = 0;
+          for (let p = 3; p < d.length; p += 4) if (d[p] === 0) clear++;
+          const share = clear / (w * h);
+          if (share < 0.2 || share > 0.92) return resolve(null);
+          g.putImageData(image, 0, 0);
+          resolve(canvas.toDataURL("image/png"));
+        } catch {
+          resolve(null); // Tainted canvas or decode error: keep the original.
+        }
+      }));
+    }
+    return matted.get(src);
+  }
+  document.addEventListener("load", (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const src = img.getAttribute("src") || "";
+    if (!src.startsWith(PORTRAIT_PREFIX)) return;
+    matteFigure(src, img).then((url) => {
+      if (url && img.getAttribute("src") === src) img.src = url;
+    });
+  }, true);
+
+  // Roster order for the picker: Nia, David, Gavid, Luca, Mei, then custom coaches.
+  const PRESET_ORDER = ["nia", "david", "gavid", "luca", "mei"];
+  const PREVIEW_CLIPS = new Set(["david", "nia", "luca", "mei"]);
   const FALLBACK_COACHES = [
-    {
-      id: "david",
-      name: "David",
-      role: "The straight talker",
-      tagline: "Drop your shoulders. Yep, both of them.",
-      cue: "An easy run sounds good today.",
-      hue: 18,
-      accent: "#EA4B0A",
-      voiceStyle: "warm-direct",
-      voiceId: "POBHtemksfWQbng0",
-      face: "assets/coaches/david-face.png",
-      figure: "assets/coaches/david-figure.png",
-      reactions: {
-        welcome: "assets/coaches/david-welcome.mp4",
-        welcomePoster: "assets/coaches/david-welcome-end.png",
-        celebrate: "assets/coaches/david-celebrate.mp4",
-        listen: "assets/coaches/david-listen.mp4",
-        callout: "assets/coaches/david-callout.mp4",
-        thinking: "assets/coaches/david-thinking.mp4",
-      },
-      custom: false,
-    },
-    {
-      id: "nia",
-      name: "Nia",
-      role: "Your competitive friend",
-      tagline: "Race you to the next lamppost. Loser picks the playlist.",
-      cue: "Lace up—let’s build some rhythm today.",
-      hue: 221,
-      accent: "#2563EB",
-      voiceStyle: "energetic-upbeat",
-      voiceId: "NbpkqMVS3CJeq2j8",
-      face: "assets/coaches/nia-face.png",
-      figure: "assets/coaches/nia-figure.png",
-      reactions: {},
-      custom: false,
-    },
-    {
-      id: "luca",
-      name: "Luca",
-      role: "The laid-back trail guide",
-      tagline: "Still got enough breath to gossip? Perfect pace.",
-      cue: "Breathe easy and let the miles come to you.",
-      hue: 118,
-      accent: "#4F774B",
-      voiceStyle: "calm-steady",
-      voiceId: "dME3IWyZBvmh1n1q",
-      face: "assets/coaches/luca-face.png",
-      figure: "assets/coaches/luca-figure.png",
-      reactions: {},
-      custom: false,
-    },
-    {
-      id: "mei",
-      name: "Mei",
-      role: "The splits nerd",
-      tagline: "Five seconds fast. Yes, I counted.",
-      cue: "Let’s check the numbers and dial in your effort.",
-      hue: 6,
-      accent: "#D93829",
-      voiceStyle: "crisp-analytical",
-      voiceId: "MsHBgVs7A2gIyIaY",
-      face: "assets/coaches/mei-face.png",
-      figure: "assets/coaches/mei-figure.png",
-      reactions: {},
-      custom: false,
-    },
+    { id: "nia", name: "Nia", role: "Your competitive friend", tagline: "Race you to the next lamppost. Loser picks the playlist.", cue: "Lace up—let’s build some rhythm today.", voiceStyle: "energetic-upbeat", voiceId: "NbpkqMVS3CJeq2j8", face: "assets/coaches/nia-face.png", figure: "assets/coaches/nia-figure.png", custom: false },
+    { id: "david", name: "David", role: "The straight talker", tagline: "Drop your shoulders. Yep, both of them.", cue: "An easy run sounds good today.", voiceStyle: "warm-direct", voiceId: "POBHtemksfWQbng0", face: "assets/coaches/david-face.png", figure: "assets/coaches/david-figure.png", custom: false },
+    { id: "gavid", name: "Gavid Doggins", role: "Stay hard", tagline: "Stay hard. Zero excuses.", cue: "Who's gonna carry the boats? You are. Shoes on.", voiceStyle: "hype-sarge", voiceId: "_6Aslh2DxfmnRLmP", face: "assets/coaches/gavid-face.png", figure: "assets/coaches/gavid-figure.png", custom: false },
+    { id: "luca", name: "Luca", role: "The laid-back trail guide", tagline: "Still got enough breath to gossip? Perfect pace.", cue: "Breathe easy and let the miles come to you.", voiceStyle: "calm-steady", voiceId: "dME3IWyZBvmh1n1q", face: "assets/coaches/luca-face.png", figure: "assets/coaches/luca-figure.png", custom: false },
+    { id: "mei", name: "Mei", role: "The splits nerd", tagline: "Five seconds fast. Yes, I counted.", cue: "Let’s check the numbers and dial in your effort.", voiceStyle: "crisp-analytical", voiceId: "MsHBgVs7A2gIyIaY", face: "assets/coaches/mei-face.png", figure: "assets/coaches/mei-figure.png", custom: false },
   ];
+  const GREETINGS = {
+    david: "Hey, it’s David. What do you feel like doing today?",
+    nia: "Hey, it’s Nia. What are we running today?",
+    luca: "Hey, it’s Luca. Fancy an easy one?",
+    mei: "Hey, it’s Mei. How much time have we got today?",
+    gavid: "Gavid here. What are we doing today? Don’t say nothing.",
+  };
+  const DAVID_POSES = {
+    live: "assets/coaches/david-callout-cutout.png",
+    callout: "assets/coaches/david-callout-cutout.png",
+    celebrate: "assets/coaches/david-celebrate-cutout.png",
+    welcome: "assets/coaches/david-wave-cutout.png",
+    cheer: "assets/coaches/david-cheer-cutout.png",
+  };
 
-  const FALLBACK_VOICE_STYLES = [
-    {
-      id: "warm-direct",
-      label: "Warm & direct",
-      description: "Natural cadence · Grounded tone",
-      voiceId: "POBHtemksfWQbng0",
-      voiceName: "Garrett",
-      defaultSample:
-        "Easy rhythm today. Let your shoulders drop and settle in.",
-    },
-    {
-      id: "energetic-upbeat",
-      label: "Energetic & bright",
-      description: "Upbeat momentum · Crisp cues",
-      voiceId: "NbpkqMVS3CJeq2j8",
-      voiceName: "Zoey",
-      defaultSample:
-        "You've got great legs today! Let's build into a smooth negative split.",
-    },
-    {
-      id: "calm-steady",
-      label: "Calm & grounded",
-      description: "Steady breathing · Trail pace",
-      voiceId: "dME3IWyZBvmh1n1q",
-      voiceName: "Toby",
-      defaultSample:
-        "Breathe easy. Keep the effort conversational and enjoy the miles.",
-    },
-    {
-      id: "crisp-analytical",
-      label: "Crisp & analytical",
-      description: "Clear pacing · Heart-rate insight",
-      voiceId: "MsHBgVs7A2gIyIaY",
-      voiceName: "Tamsin",
-      defaultSample:
-        "Your heart rate is running eight beats above baseline. Trim ten seconds per kilometer.",
-    },
-  ];
-
-  // App state
-
-  let coaches = [...FALLBACK_COACHES];
-  let voiceStyles = [...FALLBACK_VOICE_STYLES];
-  let preferredCoach = localStorage.getItem("david-selected-coach");
-  let selectedIndex = Math.max(0, coaches.findIndex(c => c.id === preferredCoach));
-  let voiceState = "off"; // off | connecting | listen | reply
-  let openingVoice = null;
-  let runnerSpeaking = false;
-  let sending = false;
-  let muted = localStorage.getItem("david-spoken-replies") === "off";
-  let chatGeneration = 0;
-  let chatStartedAt = Date.now();
-  let minutes = 30;
-  let workout = null;
-
-  let liveHr = null;
-  let activePreviewKey = null;
-  let selectedVibe = "Warm & direct";
-  let selectedStyleId = "warm-direct";
-  let createReturnTarget = "picker"; // "profile" | "picker"
-  let welcomeState = { coachId: null, status: "idle" }; // "idle" | "playing" | "ended"
-
-  // DOM references
-  const appEl = $("app");
-  const viewHome = $("view-home");
-  const viewSession = $("view-session");
-  const homeWelcomeVideo = $("home-welcome-video");
-  const homeFigure = $("home-figure");
-  const voiceButton = $("voice-button");
-  let sessionHasPlanUpdate = false;
-  let pinnedChartKey = null;
-  let pinnedChart = null;
-  const figureSlot = $("figure-slot");
-  const figureButton = $("name-picker");
-  const intro = $("chat-intro");
-  const cornerFigure = $("corner-figure");
-  const cornerVideo = $("corner-video");
-  const profileSheet = $("sheet-profile");
-  const pickerSheet = $("sheet-picker");
-  const createSheet = $("sheet-create");
-  const hrTrigger = $("hr-trigger");
-  const hrPopover = $("hr-popover");
-
-  const prefersReducedMotion = () =>
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  // Bundled David clips ship with true alpha (see design/matting/matte-videos.sh):
-  // HEVC-with-alpha .mov for Safari / iOS WebKit, VP9-with-alpha .webm elsewhere.
-  // Runtime-generated custom clips have no alpha variant and keep their .mp4.
-  const isAppleWebKit =
-    /AppleWebKit/.test(navigator.userAgent) &&
-    !/Chrome|Chromium|CriOS|Edg|Android/.test(navigator.userAgent);
-  function alphaClip(path) {
-    if (!path || !/^assets\/coaches\/david-[a-z]+\.mp4$/.test(path))
-      return path;
-    const base = path.slice(0, -4);
-    const probe = document.createElement("video");
-    if (isAppleWebKit && probe.canPlayType('video/mp4; codecs="hvc1"'))
-      return `${base}.mov`;
-    if (!isAppleWebKit && probe.canPlayType('video/webm; codecs="vp9"'))
-      return `${base}.webm`;
-    return path;
-  }
-
-  const SAFE_ASSET_RE =
-    /^assets\/[a-zA-Z0-9/_-]+\.(?:png|jpe?g|webp|mp4|webm|mov)$/i;
-  const SAFE_DATA_IMAGE_RE =
-    /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
-  const SAFE_HEX_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
-
-  function safeMediaUrl(url, fallback = "assets/coaches/david-figure.png") {
+  const SAFE_ASSET_RE = /^assets\/[a-zA-Z0-9/_-]+\.(?:png|jpe?g|webp)$/i;
+  const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+  function safeMediaUrl(url, fallback = "") {
     if (typeof url !== "string") return fallback;
     const trimmed = url.trim();
     if (!trimmed || trimmed.includes("..")) return fallback;
-    if (/^\/api\/coaches\?portrait=[a-z0-9-]+$/.test(trimmed) || SAFE_ASSET_RE.test(trimmed) || SAFE_DATA_IMAGE_RE.test(trimmed)) {
-      return trimmed;
-    }
+    if (/^\/api\/coaches\?portrait=[a-z0-9-]+$/.test(trimmed) || SAFE_ASSET_RE.test(trimmed) || SAFE_DATA_IMAGE_RE.test(trimmed)) return trimmed;
     return fallback;
   }
-
-  function safeHexAccent(color, fallback = "#EA4B0A") {
-    return typeof color === "string" && SAFE_HEX_COLOR_RE.test(color.trim())
-      ? color.trim()
-      : fallback;
+  const isPreset = (coach) => PRESET_ORDER.includes(coach?.id) && !coach.custom;
+  // The static server only serves assets/coaches/, so a contract path under
+  // assets/v3/ maps onto the same file name there.
+  function cutoutFor(coach) {
+    const given = typeof coach?.cutout === "string" ? coach.cutout.replace(/^assets\/v3\//, "assets/coaches/") : "";
+    const safe = safeMediaUrl(given);
+    if (safe) return safe;
+    if (isPreset(coach)) return "assets/coaches/" + coach.id + "-cutout.png";
+    return safeMediaUrl(coach?.figure || coach?.face, "assets/coaches/david-cutout.png");
+  }
+  function avatarFor(coach) {
+    if (isPreset(coach)) return "assets/coaches/" + coach.id + "-avatar.png";
+    return safeMediaUrl(coach?.face || coach?.figure, "assets/coaches/david-avatar.png");
+  }
+  function poseFor(coach, pose) {
+    if (coach?.id === "david" && DAVID_POSES[pose]) return DAVID_POSES[pose];
+    return cutoutFor(coach);
+  }
+  // Motion clips on true alpha. Each entry is the figure's standing box in the
+  // 720×1280 clip canvas, so the clip lands exactly where the still cutout stands.
+  const CLIP_FRAMES = {
+    "david-welcome": { top: 128, bottom: 1169, cx: 350 },
+    "david-callout": { top: 168, bottom: 1131, cx: 368 },
+    "david-celebrate": { top: 238, bottom: 1086, cx: 357 },
+    "david-listen": { top: 135, bottom: 1142, cx: 370 },
+    "david-thinking": { top: 177, bottom: 1122, cx: 371 },
+    "bruno-talk": { top: 153, bottom: 1109, cx: 367 },
+    "bruno-urge": { top: 165, bottom: 1127, cx: 367 },
+    "bruno-callout": { top: 150, bottom: 1119, cx: 368 },
+    "bruno-sprint": { top: 157, bottom: 1159, cx: 366 },
+    "bruno-getdown": { top: 175, bottom: 1194, cx: 368 },
+    "bruno-celebrate": { top: 175, bottom: 1194, cx: 368 },
+    "bruno-reveal": { top: 175, bottom: 1194, cx: 368 },
+    "bruno-listen": { top: 175, bottom: 1194, cx: 368 },
+  };
+  const DEFAULT_CLIP_FRAME = { top: 150, bottom: 1110, cx: 360 };
+  const PRESET_CLIPS = {
+    david: { welcome: "david-welcome", callout: "david-callout", celebrate: "david-celebrate", listen: "david-listen" },
+  };
+  const CLIP_NAME_RE = /^[a-z0-9-]{1,60}$/;
+  function clipFor(coach, pose) {
+    const own = coach?.clips && typeof coach.clips === "object" ? coach.clips[pose] : null;
+    if (typeof own === "string" && CLIP_NAME_RE.test(own)) return own;
+    return (isPreset(coach) && PRESET_CLIPS[coach.id]?.[pose]) || null;
+  }
+  // WebKit plays HEVC with alpha (.mov); everyone else plays VP9 with alpha (.webm).
+  const ua = navigator.userAgent;
+  const clipExt = /AppleWebKit/.test(ua) && !/Chrome|Chromium|Edg|Firefox/.test(ua) ? "mov" : "webm";
+  function stopClip(ground) {
+    if (!ground) return;
+    ground.querySelectorAll(".figure-clip").forEach((v) => { v.pause(); v.remove(); });
+    ground.classList.remove("has-clip");
+    delete ground.dataset.clip;
+  }
+  function playClip(ground, name, { loop = false, from = 0 } = {}) {
+    if (!ground) return null;
+    if (!name || prefersReducedMotion()) { stopClip(ground); return null; }
+    const current = ground.querySelector(".figure-clip:not(.is-leaving)");
+    if (current && ground.dataset.clip === name && loop) return current;
+    // The previous clip stays until the next one has a frame: no flash of the still cutout.
+    const leaving = [...ground.querySelectorAll(".figure-clip")];
+    for (const v of leaving) v.classList.add("is-leaving");
+    const frame = CLIP_FRAMES[name] || DEFAULT_CLIP_FRAME;
+    const height = frame.bottom - frame.top;
+    const video = document.createElement("video");
+    video.className = "figure-clip";
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.setAttribute("playsinline", "");
+    video.setAttribute("aria-hidden", "true");
+    video.loop = loop;
+    video.preload = "auto";
+    video.style.setProperty("--clip-scale", (1280 / height).toFixed(4));
+    video.style.setProperty("--clip-foot", ((1280 - frame.bottom) / height).toFixed(4));
+    video.style.setProperty("--clip-cx", (frame.cx / 720).toFixed(4));
+    video.addEventListener("loadeddata", () => {
+      video.classList.add("is-ready");
+      ground.classList.add("has-clip");
+      setTimeout(() => leaving.forEach((v) => { v.pause(); v.remove(); }), 220);
+    }, { once: true });
+    video.addEventListener("error", () => { if (video.isConnected) stopClip(ground); }, { once: true });
+    video.src = "assets/coaches/" + name + "." + clipExt;
+    if (from > 0) video.currentTime = from;
+    ground.dataset.clip = name;
+    ground.append(video);
+    video.play()?.catch?.(() => { if (video.isConnected && !video.classList.contains("is-ready")) stopClip(ground); });
+    return video;
   }
 
-  function currentCoach() {
-    return coaches[selectedIndex] || coaches[0];
+  // Words fade in one after another; the text itself is complete from the start.
+  function setWords(el, text, wordMs) {
+    const parts = String(text || "").split(/(\s+)/);
+    let i = 0;
+    el.replaceChildren(...parts.filter(Boolean).map((part) => {
+      if (/^\s+$/.test(part)) return document.createTextNode(part);
+      const word = document.createElement("span");
+      word.className = "w";
+      word.style.setProperty("--i", String(i++));
+      word.textContent = part;
+      return word;
+    }));
+    if (wordMs) el.style.setProperty("--word-ms", Math.round(wordMs) + "ms");
+    return i;
   }
+
+  function orderCoaches(list) {
+    const presets = PRESET_ORDER.map((id) => list.find((c) => c.id === id && !c.custom)).filter(Boolean);
+    return [...presets, ...list.filter((c) => !presets.includes(c))];
+  }
+  const coachSubtitle = (coach) => coach.custom ? coach.tagline || coach.role || "" : coach.role || "";
+
+  // ---------------------------------------------------------------- state
+  let coaches = orderCoaches(FALLBACK_COACHES);
+  let preferredCoach = store.get("david-selected-coach") || "david";
+  let selectedIndex = coaches.findIndex((c) => c.id === preferredCoach);
+  if (selectedIndex < 0) selectedIndex = coaches.findIndex((c) => c.id === "david");
+  let voiceState = "off";
+  let sending = false;
+  let muted = store.get("david-spoken-replies") === "off";
+  let proactive = store.get("david-proactive") !== "off";
+  let chatGeneration = 0;
+  let chatStartedAt = restoreChatStart();
+  let workout = null;
+  let liveHr = null;
+  let latestPlanChart = null;
+  let lastCoachLine = { text: "", at: 0 };
+  let liveDismissed = null;
+  let finishPending = null;
+  let lastSeenWorkout = null;
+  let restored = false;
+  let reactionPose = null;
+  let reactionTimer = null;
+
+  const app = $("app");
+  const thread = $("thread");
+  const greeting = $("thread-greeting");
+  const pickerSheet = $("sheet-picker");
+  const profileSheet = $("sheet-profile");
+  const createSheet = $("sheet-create");
+  const mapView = $("map-view");
+  const library = $("scene-library");
+  const onboarding = $("onboarding");
+  const hasSensors = Boolean(window.webkit?.messageHandlers?.sensors);
+  const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function restoreChatStart() {
+    try {
+      const saved = JSON.parse(store.get("david-chat") || "null");
+      if (saved?.coach === preferredCoach && Number.isFinite(saved.startedAt)) return saved.startedAt;
+    } catch { /* fall through */ }
+    const now = Date.now();
+    store.set("david-chat", JSON.stringify({ coach: preferredCoach, startedAt: now }));
+    return now;
+  }
+  const currentCoach = () => coaches[selectedIndex] || coaches[0];
 
   function showError(message) {
     $("coach-error").textContent = message || "";
-    const dialog = document.querySelector("dialog[open]");
-    if (dialog && message) {
-      let alert = dialog.querySelector(".playback-error");
-      if (!alert) {
-        alert = document.createElement("p");
-        alert.className = "coach-error playback-error";
-        alert.setAttribute("role", "alert");
-        dialog.querySelector("header")?.after(alert);
-      }
-      alert.textContent = message;
-    } else if (!message) {
-      document.querySelectorAll(".playback-error").forEach(el => el.remove());
-    }
   }
 
-  function setAmplitude(level) {
-    const clamped = Math.max(0, Math.min(1, Number(level) || 0));
-    const val = clamped.toFixed(3);
-    figureButton.style.setProperty("--voice-level", val);
+  function announce(text) {
+    $("status").textContent = text;
   }
 
-  // The figure and the light beneath it share the voice level.
+  // ---------------------------------------------------------------- voice
   const player = createVoicePlayer({
     onAmplitude: setAmplitude,
     onError: showError,
     onSpeakingChange(isSpeaking) {
-      figureButton.classList.toggle("is-speaking", isSpeaking);
-      syncConversationMotion();
-      if (!isSpeaking) {
-        clearPreviewPlayingState();
-      }
+      app.toggleAttribute("data-speaking", isSpeaking);
+      if (!isSpeaking) clearPreviewPlaying();
+      syncControls();
+      renderLiveFigure();
+      renderVoiceFigure();
     },
   });
+
+  function setAmplitude(level) {
+    const clamped = Math.max(0, Math.min(1, Number(level) || 0));
+    app.style.setProperty("--voice-level", clamped.toFixed(3));
+  }
 
   const nativeVoice = window.webkit?.messageHandlers?.liveVoice;
   const displayedTurns = new Set();
@@ -257,697 +321,350 @@
     onTurn: sendTurn,
     onError: showError,
     onAmplitude: setAmplitude,
-    onUserSpeech() {
-      runnerSpeaking = true;
-      syncConversationMotion();
-    },
+    onUserSpeech() {},
     onState(nextState) {
-      if (nextState !== voiceState || nextState === "off") runnerSpeaking = false;
-      voiceState = nextState;
-      const isLive = voiceState !== "off";
-      const label = isLive ? "End live voice session" : "Start live voice session";
-      voiceButton.setAttribute("aria-pressed", String(isLive));
-      voiceButton.setAttribute("aria-label", label);
-      figureButton.classList.toggle("is-live", isLive);
-      voiceButton.title = label;
+      voiceState = nextState || "off";
+      app.dataset.voice = voiceState;
       if (nativeVoice) {
-        if (nextState === "reply" && !$("thinking-indicator")) showThinkingIndicator();
-        else if (nextState !== "reply") $("thinking-indicator")?.remove();
+        if (voiceState === "reply" && !$("thinking")) showThinking();
+        else if (voiceState !== "reply") $("thinking")?.remove();
       }
-      figureButton.dataset.voice = nextState;
-      syncConversationMotion();
-      $("status").textContent =
-        {
-          off: "Voice off",
-          connecting: "Connecting microphone",
-          listen: "Listening",
-          reply: "Preparing reply",
-          speaking: "Speaking",
-        }[voiceState] || "";
+      announce({ off: "Voice off", connecting: "Connecting microphone", listen: "Listening", reply: "Thinking", speaking: "Speaking" }[voiceState] || "");
       syncControls();
+      renderLiveFigure();
+      renderVoiceFigure();
     },
   };
   const voice = nativeVoice ? nativeVoiceSession(nativeVoice, voiceOptions) : voiceSession(voiceOptions);
 
-  function showSavedTurn(message, turn, id = turn.turnId) {
-    if (id && displayedTurns.has(id)) return;
-    if (id) displayedTurns.add(id);
-    appendUserBubble(message);
-    appendCoachTurn(turn);
-    if (turn.startedWorkout) openStartedWorkout();
-    if (turn.planMinutes && !workout) {
-      minutes = turn.planMinutes;
-      updatePlanCopy();
+  function speaking() {
+    return voiceState === "speaking" || app.hasAttribute("data-speaking");
+  }
+
+  function voiceWord() {
+    const name = currentCoach().name;
+    if (speaking() && voiceState !== "off") return name + " is speaking";
+    return { connecting: "Connecting…", listen: "Listening", reply: name + " is thinking", speaking: name + " is speaking" }[voiceState] || "";
+  }
+
+  function toggleVoice() {
+    showError("");
+    if (voiceState !== "off") {
+      voice.stop();
+      return;
     }
-    if (turn.reactionClip && turn.coachId === currentCoach().id) playReactionClip(turn.reactionClip, turn.reaction);
+    if (sending) return;
+    player.unlock();
+    if (nativeVoice) player.suspend().then(() => { if (voiceState === "off") voice.start(); });
+    else { player.stop(); voice.start(); }
+  }
+
+  function stopAllVoice() {
+    if (voiceState !== "off") voice.stop();
+    player.stop();
   }
 
   function syncControls() {
-    const isLive = voiceState !== "off";
-    $("send-btn").disabled = sending || isLive;
-    $("message").disabled = isLive;
-    $("message").hidden = isLive;
-    const caption = $("voice-caption");
-    caption.hidden = !isLive;
-    caption.textContent = {connecting: "Connecting…", listen: "Listening", reply: "Preparing reply…", speaking: currentCoach().name + " is speaking"}[voiceState] || "";
-    voiceButton.disabled = sending && !isLive;
-    $("send-btn").hidden = isLive || !$("message").value.trim();
-    $("composer").classList.toggle("has-draft", !isLive && !!$("message").value.trim());
-    document.querySelectorAll(".prompt-pill").forEach((btn) => {
-      btn.disabled = sending || isLive;
-    });
+    const live = voiceState !== "off";
+    const draft = $("message").value.trim();
+    $("composer").hidden = live;
+    $("voice-bar").hidden = !live;
+    $("send-btn").hidden = !draft;
+    $("voice-button").hidden = Boolean(draft);
+    $("send-btn").disabled = sending;
+    $("voice-button").disabled = sending;
+    $("voice-state").textContent = voiceWord();
+    const micMute = typeof window.davidVoice?.setMicMuted === "function";
+    $("voice-mute").hidden = !micMute;
+    $("live-voice").setAttribute("aria-pressed", String(live));
+    $("live-voice").setAttribute("aria-label", live ? "Stop talking" : "Talk to your coach");
+    $("live-voice").disabled = sending && !live;
+    const paused = workout?.status === "paused";
+    // The capsule is narrow: one short word, never "<name> is speaking".
+    const shortWord = speaking() ? "Speaking" : { connecting: "Connecting…", listen: "Listening", reply: "Thinking" }[voiceState];
+    $("live-state").textContent = shortWord || (paused ? "Paused" : "Recording");
+    $("live-mute").setAttribute("aria-pressed", String(muted));
+    $("live-mute").setAttribute("aria-label", muted ? "Unmute coach" : "Mute coach");
+    $("live-mute").querySelector("use").setAttribute("href", muted ? "#i-speaker-off" : "#i-speaker");
   }
 
-  // =========================================================================
-  // HOME WELCOME ENTRANCE MEDIA (SEAMLESS UNBOXED VIDEO -> SETTLED STILL)
-  // =========================================================================
-  function syncHomeHeroMedia(coach, { replay = false } = {}) {
-    if (coachMotion.has(coach.id)) {
-      welcomeState = { coachId: coach.id, status: "idle" };
-      homeWelcomeVideo.pause();
-      homeWelcomeVideo.hidden = true;
-      homeFigure.hidden = false;
-      homeFigure.src = "assets/coaches/motion/" + coach.id + "/poster.webp";
-      homeFigure.alt = coach.name + " running coach";
+  // ---------------------------------------------------------------- thread
+  function scrollThread(force = false) {
+    const near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 200;
+    if (force || near) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
+  }
+
+  // ---------------------------------------------------------------- home
+  // The empty chat is home: the full figure, the greeting, Start a run and the
+  // composer. app[data-home] is pending (first load, invisible), on, leaving, off.
+  let homeTimer = null;
+  let quietHome = false;
+
+  function hideGreeting() {
+    const state = app.dataset.home;
+    if (state === "off" || state === "leaving") return;
+    clearTimeout(homeTimer);
+    if (state !== "on" || quietHome || prefersReducedMotion() || document.hidden) {
+      app.dataset.home = "off";
+      renderVoiceFigure();
       return;
     }
-    const welcomeClip = safeMediaUrl(coach.reactions?.welcome, "");
-    const welcomePoster = safeMediaUrl(
-      coach.reactions?.welcomePoster || coach.figure || coach.face,
-      "assets/coaches/david-figure.png",
-    );
+    app.dataset.home = "leaving";
+    homeTimer = setTimeout(() => { if (app.dataset.home === "leaving") app.dataset.home = "off"; }, 280);
+    renderVoiceFigure();
+  }
 
-    if (welcomeClip && !prefersReducedMotion()) {
-      // Do not interrupt an actively playing welcome entrance (e.g. when /api/coaches hydrates right after init)
-      if (
-        !replay &&
-        welcomeState.coachId === coach.id &&
-        welcomeState.status === "playing"
-      ) {
-        return;
-      }
+  function showHome() {
+    clearTimeout(homeTimer);
+    $("home-start").disabled = false;
+    renderHomeSub();
+    app.dataset.home = "on";
+    playClip($("home-figure").parentElement, clipFor(currentCoach(), "welcome"));
+    renderVoiceFigure();
+  }
 
-      if (
-        !replay &&
-        welcomeState.coachId === coach.id &&
-        welcomeState.status === "ended"
-      ) {
-        homeWelcomeVideo.pause();
-        homeWelcomeVideo.hidden = true;
-        homeFigure.src = welcomePoster;
-        homeFigure.classList.remove("home-hero-still");
-        homeFigure.alt = `${coach.name} running coach`;
-        homeFigure.hidden = false;
-        return;
-      }
-
-      homeFigure.hidden = true;
-      homeWelcomeVideo.hidden = false;
-      homeWelcomeVideo.poster = welcomePoster;
-      const welcomeSrc = safeMediaUrl(alphaClip(welcomeClip), "");
-      if (welcomeSrc && homeWelcomeVideo.getAttribute("src") !== welcomeSrc) {
-        homeWelcomeVideo.src = welcomeSrc;
-      }
-      homeWelcomeVideo.currentTime = 0;
-      welcomeState = { coachId: coach.id, status: "playing" };
-
-      const showSettledStill = () => {
-        if (welcomeState.coachId !== coach.id) return;
-        welcomeState = { coachId: coach.id, status: "ended" };
-        homeWelcomeVideo.hidden = true;
-        homeFigure.src = welcomePoster;
-        homeFigure.classList.remove("home-hero-still");
-        homeFigure.alt = `${coach.name} running coach`;
-        homeFigure.hidden = false;
-      };
-
-      homeWelcomeVideo.onended = showSettledStill;
-      homeWelcomeVideo.onerror = showSettledStill;
-      homeWelcomeVideo.play().catch(showSettledStill);
-    } else {
-      welcomeState = { coachId: coach.id, status: "idle" };
-      homeWelcomeVideo.pause();
-      homeWelcomeVideo.hidden = true;
-      homeFigure.src = welcomeClip
-        ? welcomePoster
-        : safeMediaUrl(coach.figure || coach.face);
-      homeFigure.classList.toggle("home-hero-still", !welcomeClip);
-      homeFigure.alt = `${coach.name} running coach`;
-      homeFigure.hidden = false;
+  function settleHome() {
+    if (app.dataset.home === "pending") {
+      if (thread.childElementCount) app.dataset.home = "off";
+      else showHome();
     }
   }
 
-  // =========================================================================
-  // VIEW SWITCHING (HOME <-> LIVE SESSION & CHAT <-> MAP)
-  // =========================================================================
-  function showView(view) {
-    const isHome = view === "home";
-    appEl.dataset.view = view;
-    viewHome.hidden = !isHome;
-    viewSession.hidden = isHome;
-    syncConversationMotion();
-    if (isHome) {
-      cancelOpeningVoice();
-      voice.stop();
-      player.stop();
-      setMonitorMenu(false);
+  const homeDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+  const homeDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  function relativeDay(ms) {
+    const then = new Date(ms);
+    if (Number.isNaN(then.getTime())) return "";
+    const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((startOf(new Date()) - startOf(then)) / 86400000);
+    if (days <= 0) return "today";
+    if (days === 1) return "yesterday";
+    if (days < 7) return homeDay.format(then);
+    return homeDate.format(then);
+  }
+
+  // One quiet line of real history, or nothing at all.
+  function renderHomeSub() {
+    const data = records.data;
+    const sub = $("home-sub");
+    const parts = [];
+    const last = data?.workoutHistory?.[0];
+    if (last) {
+      const day = relativeDay(typeof last.started === "string" && /^\d+$/.test(last.started) ? Number(last.started) : last.started);
+      const what = last.sport === "ride" ? "Last ride" : "Last run";
+      if (day) parts.push(what + " " + day);
+      if (last.distanceM >= 50) parts.push(km(last.distanceM) + " km");
+      else if (last.elapsedSeconds >= 60) parts.push(clock(last.elapsedSeconds));
     }
+    const week = (data?.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    if (week > 0 && (!last || week - (last.distanceM || 0) / 1000 > 0.05)) parts.push(week.toFixed(1) + " km this week");
+    sub.textContent = parts.join(" · ");
+    sub.hidden = !parts.length;
   }
 
-  function showTab(tab) {
-    if (tab === "map") {
-      clearReactionVideo();
-      setMonitorMenu(false);
-    }
-    const isChat = tab === "chat";
-    const isMap = tab === "map";
-    $("chat").hidden = !isChat;
-    $("map").hidden = !isMap;
-    $("history-panel").hidden = tab !== "history";
-    const composer = $("composer");
-    if (isMap) $("map-coach").append(composer);
-    else $("coach-error").after(composer);
-    composer.hidden = tab === "history";
-    composer.classList.toggle("map-mode", isMap);
-    const figureHost = isMap ? composer : figureSlot;
-    if (figureButton.parentElement !== figureHost) figureHost.prepend(figureButton);
-    syncConversationMotion();
-    for (const [id, selected] of [["tab-chat", isChat], ["tab-map", isMap], ["history-open", tab === "history"]]) {
-      if (selected) $(id).setAttribute("aria-current", "page");
-      else $(id).removeAttribute("aria-current");
-    }
-    if (isMap) {
-      previewLocation();
-      records.render();
-    }
+  $("home-start").onclick = () => {
+    if (workout || $("home-start").disabled) return;
+    $("home-start").disabled = true;
+    startWorkout("run");
+    // The live view takes over once the workout exists; re-enable if it never does.
+    setTimeout(() => { $("home-start").disabled = false; }, 4000);
+  };
+  $("home-figure").addEventListener("load", (event) => event.target.classList.add("is-loaded"));
+  $("home-figure").addEventListener("error", (event) => {
+    const fallback = safeMediaUrl(currentCoach().figure, "");
+    if (fallback && event.target.getAttribute("src") !== fallback) event.target.src = fallback;
+  });
+
+  function appendUser(text) {
+    if (!text) return null;
+    hideGreeting();
+    const bubble = document.createElement("p");
+    bubble.className = "msg-user is-new";
+    bubble.textContent = text;
+    thread.append(bubble);
+    scrollThread(true);
+    return bubble;
   }
 
-  // =========================================================================
-  // TELEMETRY & LIVE HR DEMO SLIDER
-  // =========================================================================
-  function setMonitorMenu(open) {
-    hrPopover.hidden = !open;
-    hrTrigger.setAttribute("aria-expanded", String(open));
-  }
-  hrTrigger.onclick = () => setMonitorMenu(hrPopover.hidden);
-  const sensorBuildHint = "On your iPhone, open TestFlight → David Run Coach. Install build 2 or later, then tap Open to pair your monitor.";
-  const hasSensors = Boolean(window.webkit?.messageHandlers?.sensors);
-  if (!hasSensors) {
-    $("pair-hr").hidden = true;
-    $("sensor-status").textContent = sensorBuildHint;
-  }
-  $("pair-hr").onclick = () => pairMonitor();
-  async function pairMonitor() {
-    const status = $("sensor-status");
-    if (!window.webkit?.messageHandlers?.sensors) {
-      status.textContent = sensorBuildHint;
-      return;
-    }
-    try {
-      if (!records.data) await records.refresh();
-      status.textContent = "Searching for heart rate monitors…";
-      records.post("pair");
-    } catch {
-      status.textContent = "Could not load your session. Check your connection and try again.";
-    }
+  function noteCoachLine(text, wordMs = 0) {
+    lastCoachLine = { text, at: Date.now(), wordMs };
+    renderLiveCaption();
   }
 
-  // =========================================================================
-  // COACH SELECTION, PROFILE SYNC & ROSTER RENDERING
-  // =========================================================================
-  function syncConversationMotion() {
-    const home = !viewHome.hidden;
-    const visible = !document.hidden && (home || $("history-panel").hidden);
-    const id = currentCoach().id;
-    const host = home ? $("home-character") : $("corner-coach");
-    const idle = home ? $("home-motion") : $("conversation-motion");
-    if (coachMotion.has(id)) host.dataset.coachMotion = id;
-    else delete host.dataset.coachMotion;
-    coachMotion.show(id, visible ? host : null, visible ? idle : null, prefersReducedMotion());
-    coachMotion.engage(visible && !home && (runnerSpeaking || voiceState === "reply" || figureButton.classList.contains("is-speaking")));
-  }
-  document.addEventListener("visibilitychange", syncConversationMotion);
-  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", syncConversationMotion);
-
-  function clearReactionVideo() {
-    cornerVideo.pause();
-    cornerVideo.hidden = true;
-    cornerVideo.removeAttribute("src");
+  function appendCoachLine(text, { cue = false, restoring = false, wordMs = 0 } = {}) {
+    if (!text) return null;
+    $("thinking")?.remove();
+    hideGreeting();
+    const line = document.createElement("p");
+    line.className = "msg-coach" + (cue ? " is-cue" : "");
+    if (restoring || prefersReducedMotion()) line.textContent = text;
+    else setWords(line, text, wordMs);
+    thread.append(line);
+    if (!restoring) noteCoachLine(text, wordMs);
+    scrollThread(!restoring);
+    return line;
   }
 
-  function playReactionClip(clipPath, reactionName) {
-    if (coachMotion.has(currentCoach().id)) {
-      coachMotion.cue(reactionName);
-      return;
-    }
-    const safeClip = safeMediaUrl(alphaClip(clipPath), "");
-    if (!safeClip || prefersReducedMotion()) return;
-    cornerVideo.src = safeClip;
-    cornerVideo.currentTime = 0;
-    cornerVideo.hidden = false;
-    cornerVideo.setAttribute(
-      "aria-label",
-      `${currentCoach().name} ${reactionName || "reaction"} animation`,
-    );
-    cornerVideo.play().catch(clearReactionVideo);
+  // While a workout is live, answers stay on the live screen: the latest rich result
+  // (chart, tool call) shows under the metrics; the chat keeps its own copy.
+  function liveResultsOn() {
+    return false; // reverted: answers during a run stay in the white chat (user decision)
+  }
+  function showLiveResult(el) {
+    const box = $("live-rich");
+    el.classList.add("is-live", "is-new");
+    box.replaceChildren(el);
+    box.hidden = false;
+    $("view-live").toggleAttribute("data-rich", true);
+    return el;
+  }
+  function clearLiveResult() {
+    const box = $("live-rich");
+    if (box.hidden) return;
+    box.replaceChildren();
+    box.hidden = true;
+    $("view-live").removeAttribute("data-rich");
   }
 
-  cornerVideo.onended = clearReactionVideo;
-  cornerVideo.onerror = clearReactionVideo;
-
-  function updatePlanCopy() {
-    $("home-subcopy").textContent = `Easy ${minutes} min when you’re ready.`;
-    $("map-plan-minutes").textContent = `${minutes} min planned`;
-  }
-
-  function selectCoach(
-    index,
-    { previewReveal = false, replayWelcome = false } = {},
-  ) {
-    clearReactionVideo();
-    selectedIndex = Math.max(0, Math.min(index, coaches.length - 1));
-    const c = currentCoach();
-    if (previewReveal) {
-      preferredCoach = c.id;
-      localStorage.setItem("david-selected-coach", c.id);
-    }
-    showError("");
-
-    const hue = Number.isFinite(c.hue)
-      ? Math.max(0, Math.min(360, Math.round(c.hue)))
-      : 18;
-    const accent = safeHexAccent(c.accent, "#EA4B0A");
-    appEl.style.setProperty("--coach-h", String(hue));
-    appEl.style.setProperty("--coach-accent", accent);
-
-    // Home open canvas hero sync
-    syncHomeHeroMedia(c, { replay: replayWelcome });
-
-    const faceUrl = safeMediaUrl(
-      c.face || c.figure,
-      "assets/coaches/david-face.png",
-    );
-
-    // Profile sheet sync
-    $("profile-coach-avatar").src = faceUrl;
-    $("profile-coach-name").textContent = c.name;
-    $("profile-coach-role").textContent = coachSubtitle(c);
-    // Live session sync
-    $("name").textContent = c.name;
-    for (const button of [figureButton, $("home-character")]) button.setAttribute("aria-label", "Greet " + c.name);
-    $("message").placeholder = `Message ${c.name}...`;
-    cornerFigure.src = coachMotion.has(c.id) ? "assets/coaches/motion/" + c.id + "/poster.webp" : safeMediaUrl(c.figure || c.face, "assets/coaches/david-figure.png");
-    cornerFigure.classList.toggle("bundled-figure", /^assets\/coaches\/(?:david|nia|luca|mei)-figure\.png$/.test(c.figure));
-    syncConversationMotion();
-    cornerFigure.alt = `${c.name} coach character`;
-
-    [...$("roster").children].forEach((card, k) => {
-      card.querySelector(".choose-character").setAttribute("aria-pressed", String(k === selectedIndex));
-    });
-
-    if (previewReveal) {
-      $("status").textContent = `${c.name} selected`;
-    }
-  }
-
-  // =========================================================================
-  // GRADIUM VOICE PREVIEW BUTTONS (DOM-ONLY)
-  // =========================================================================
-  function createEqBars() {
-    const wrap = document.createElement("span");
-    wrap.className = "eq-bars";
-    wrap.setAttribute("aria-hidden", "true");
-    wrap.append(
-      document.createElement("span"),
-      document.createElement("span"),
-      document.createElement("span"),
-    );
-    return wrap;
-  }
-
-  function setPreviewButtonIdle(btn, label = "Preview") {
+  // A tool the coach called (directions, weather…): one quiet two-line row, never a widget.
+  function buildToolRow(name, detail) {
+    const row = document.createElement("div");
+    row.className = "msg-tool is-new";
+    row.dataset.state = "working";
     const icon = document.createElement("span");
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = "▶";
-    btn.replaceChildren(icon, document.createTextNode(` ${label}`));
-  }
-
-  function setPreviewButtonPlaying(btn, label = "Playing") {
-    const text = document.createElement("span");
-    text.textContent = label;
-    btn.replaceChildren(createEqBars(), text);
-  }
-
-  function createCheckIcon() {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 14 14");
-    svg.setAttribute("fill", "none");
-    const path = document.createElementNS(ns, "path");
-    path.setAttribute("d", "M3 7.25L5.75 10L11 4.5");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "2");
-    path.setAttribute("stroke-linecap", "round");
-    path.setAttribute("stroke-linejoin", "round");
-    svg.append(path);
-    return svg;
-  }
-
-  function clearPreviewPlayingState() {
-    activePreviewKey = null;
-    $("picker-preview-status").textContent = "";
-    for (const video of $("roster").querySelectorAll("video")) { video.pause(); video.hidden = true; }
-    document
-      .querySelectorAll(".voice-preview-btn.is-playing")
-      .forEach((btn) => {
-        btn.classList.remove("is-playing");
-        setPreviewButtonIdle(btn, "Hear voice");
-      });
-    document
-      .querySelectorAll(".style-preview-btn.is-playing")
-      .forEach((btn) => {
-        btn.classList.remove("is-playing");
-        setPreviewButtonIdle(btn, "Preview");
-      });
-
-  }
-
-  async function toggleVoicePreview({
-    video,
-    key,
-    button,
-    playingLabel,
-    idleLabel = "Preview",
-    payload,
-  }) {
-    player.unlock();
-    if (activePreviewKey === key) {
-      player.stop();
-      clearPreviewPlayingState();
-      return;
+    icon.className = "tool-icon";
+    icon.append(symbolIcon("i-pin"));
+    const copy = document.createElement("span");
+    copy.className = "tool-copy";
+    const label = document.createElement("span");
+    label.className = "tool-name";
+    label.textContent = name.trim().slice(0, 40);
+    if (typeof detail === "string" && detail.trim()) {
+      const sub = document.createElement("span");
+      sub.textContent = " · " + detail.trim().slice(0, 40);
+      label.append(sub);
     }
-    player.stop();
-    clearPreviewPlayingState();
-    activePreviewKey = key;
-    button.classList.add("is-playing");
-    if (video && !prefersReducedMotion()) {
-      video.hidden = false;
-      video.currentTime = 0;
-      video.play().catch(() => { video.hidden = true; });
-    }
-    setPreviewButtonPlaying(button, playingLabel);
-    showError("");
-    const result = await player.speak(payload);
-    if (result?.source === "unavailable" && pickerSheet.open) {
-      $("picker-preview-status").textContent = "Voice preview unavailable. Tap to retry.";
-    }
-    if (activePreviewKey === key) {
-      if (video) { video.pause(); video.hidden = true; }
-      button.classList.remove("is-playing");
-      setPreviewButtonIdle(button, idleLabel);
-      activePreviewKey = null;
-    }
-  }
-
-  function renderRoster() {
-    const rosterEl = $("roster");
-    rosterEl.replaceChildren();
-
-    coaches.forEach((c, idx) => {
-      const card = document.createElement("div");
-      card.className = "coach-card";
-      const choose = document.createElement("button");
-      choose.type = "button";
-      choose.className = "choose-character";
-      choose.setAttribute("aria-label", "Choose " + c.name);
-      choose.setAttribute("aria-pressed", String(idx === selectedIndex));
-
+    const result = document.createElement("span");
+    result.className = "tool-result";
+    result.textContent = "Working…";
+    copy.append(label, result);
+    const status = document.createElement("span");
+    status.className = "tool-status";
+    const spin = document.createElement("i");
+    spin.className = "spinner";
+    status.append(spin);
+    row.append(icon, copy, status);
+    const done = (text) => {
+      row.dataset.state = "done";
       const check = document.createElement("span");
-      check.className = "coach-card-check";
-      check.setAttribute("aria-hidden", "true");
-      check.append(createCheckIcon());
-
-      const portraitWrap = document.createElement("div");
-      portraitWrap.className = "coach-card-portrait";
-      const img = document.createElement("img");
-      img.src = safeMediaUrl(
-        c.figure || c.face,
-        "assets/coaches/david-figure.png",
-      );
-      img.alt = `${c.name} vinyl figure`;
-      img.loading = "lazy";
-      portraitWrap.append(img);
-      let video;
-      if (coachMotion.has(c.id)) {
-        img.dataset.motionCoach = c.id;
-        img.src = "assets/coaches/motion/" + c.id + "/poster.webp";
-      } else if (c.reactions?.welcome) {
-        video = document.createElement("video");
-        video.src = safeMediaUrl(alphaClip(c.reactions.welcome), "");
-        video.preload = "none";
-        video.playsInline = true;
-        video.muted = true;
-        video.hidden = true;
-        video.onended = video.onerror = () => { video.hidden = true; };
-        portraitWrap.append(video);
-      }
-
-      const body = document.createElement("div");
-      body.className = "coach-card-body";
-
-      const meta = document.createElement("div");
-      meta.className = "coach-card-meta";
-
-      const nameEl = document.createElement("h3");
-      nameEl.className = "coach-card-name";
-      nameEl.textContent = c.name;
-
-      const tagEl = document.createElement("p");
-      tagEl.className = "coach-card-tagline";
-      tagEl.textContent = coachSubtitle(c);
-
-      meta.append(nameEl, tagEl);
-      if (!c.custom && c.tagline) {
-        const quote = document.createElement("p");
-        quote.className = "coach-card-quote";
-        quote.textContent = "“" + c.tagline + "”";
-        meta.append(quote);
-      }
-
-      const previewBtn = document.createElement("button");
-      previewBtn.type = "button";
-      previewBtn.className = "voice-preview-btn";
-      setPreviewButtonIdle(previewBtn, "Hear voice");
-      previewBtn.setAttribute(
-        "aria-label",
-        `Preview ${c.name}'s voice`,
-      );
-      previewBtn.onclick = (e) => {
-        e.stopPropagation();
-        toggleVoicePreview({
-          key: `coach:${c.id}`,
-          video,
-          button: previewBtn,
-          playingLabel: "Playing",
-          idleLabel: "Hear voice",
-          payload: {
-            previewAsset: FALLBACK_COACHES.some(preset => preset.id === c.id) ? "assets/coaches/" + c.id + "-preview.mp3?v=2" : undefined,
-            coach: c.id,
-            voiceId: c.voiceId,
-            style: c.voiceStyle,
-            text:
-              c.cue || `Hey, I'm ${c.name}. Let's get a great run in today.`,
-          },
-        });
-      };
-
-      const activateCard = () => {
-        player.stop();
-        clearPreviewPlayingState();
-        pickerSheet.close();
-        selectCoach(idx, { previewReveal: true });
-      };
-
-      choose.onclick = activateCard;
-      choose.append(check, portraitWrap, meta);
-      body.append(previewBtn);
-      card.append(choose, body);
-      rosterEl.append(card);
-    });
-    syncPickerMotion();
+      check.className = "check-dot";
+      check.append(symbolIcon("i-check"));
+      status.replaceChildren(check);
+      const value = document.createElement("span");
+      value.textContent = typeof text === "string" && text.trim() ? text.trim().slice(0, 60) : "Done";
+      result.replaceChildren(value);
+    };
+    return { row, done };
+  }
+  function appendToolRow({ name, detail } = {}) {
+    if (typeof name !== "string" || !name.trim()) return null;
+    $("thinking")?.remove();
+    hideGreeting();
+    const inThread = buildToolRow(name, detail);
+    thread.append(inThread.row);
+    scrollThread(true);
+    const onLive = liveResultsOn() ? buildToolRow(name, detail) : null;
+    if (onLive) showLiveResult(onLive.row);
+    return {
+      row: onLive ? onLive.row : inThread.row,
+      done(text) { inThread.done(text); onLive?.done(text); },
+    };
   }
 
-  function renderVoiceStyles() {
-    const list = $("voice-style-list");
-    list.replaceChildren();
+  function showThinking() {
+    $("thinking")?.remove();
+    hideGreeting();
+    const el = document.createElement("p");
+    el.className = "msg-thinking";
+    el.id = "thinking";
+    el.setAttribute("aria-label", currentCoach().name + " is thinking");
+    el.append(document.createElement("i"), document.createElement("i"), document.createElement("i"));
+    thread.append(el);
+    scrollThread(true);
+    return el;
+  }
 
-    const stylesToShow = voiceStyles.slice(0, 6);
-    if (
-      !stylesToShow.some((s) => s.id === selectedStyleId) &&
-      stylesToShow[0]
-    ) {
-      selectedStyleId = stylesToShow[0].id;
+  function showSavedTurn(message, turn, id = turn?.turnId) {
+    if (!turn) return;
+    if (id && displayedTurns.has(id)) return;
+    if (id) displayedTurns.add(id);
+    if (turn.coachId && turn.coachId !== currentCoach().id) return;
+    appendUser(message);
+    appendCoachTurn(turn);
+    if (turn.startedWorkout) openStartedWorkout();
+    if (turn.reaction) playReaction(turn.reaction);
+  }
+
+  function appendCoachTurn(turn, restoring = false) {
+    for (const tool of Array.isArray(turn.tools) ? turn.tools.slice(0, 4) : []) {
+      appendToolRow(tool || {})?.done(tool?.result);
     }
-
-    stylesToShow.forEach((style) => {
-      const row = document.createElement("div");
-      row.className = "voice-style-row";
-      row.setAttribute("role", "radio");
-      row.setAttribute("tabindex", "0");
-      row.setAttribute("aria-checked", String(style.id === selectedStyleId));
-
-      const info = document.createElement("div");
-      info.className = "voice-style-info";
+    appendCoachLine(turn.reply, { restoring });
+    if (turn.routeRequested && hasSensors) {
+      const card = document.createElement("div");
+      card.className = "card";
+      const foot = document.createElement("div");
+      foot.className = "card-foot";
       const label = document.createElement("span");
-      label.className = "voice-style-label";
-      label.textContent = style.label;
-      const desc = document.createElement("span");
-      desc.className = "voice-style-desc";
-      desc.textContent = style.description || style.voiceName || "";
-      info.append(label, desc);
-
-      const previewBtn = document.createElement("button");
-      previewBtn.type = "button";
-      previewBtn.className = "style-preview-btn";
-      setPreviewButtonIdle(previewBtn, "Preview");
-      previewBtn.setAttribute("aria-label", `Preview ${style.label} voice`);
-      previewBtn.onclick = (e) => {
-        e.stopPropagation();
-        toggleVoicePreview({
-          key: `style:${style.id}`,
-          button: previewBtn,
-          playingLabel: "Playing",
-          idleLabel: "Preview",
-          payload: {
-            voiceId: style.voiceId,
-            style: style.id,
-            text:
-              style.defaultSample ||
-              "Easy rhythm today. Let your shoulders drop and settle in.",
-          },
-        });
-      };
-
-      const selectStyle = () => {
-        selectedStyleId = style.id;
-        [...list.children].forEach((el, k) => {
-          el.setAttribute(
-            "aria-checked",
-            String(stylesToShow[k].id === selectedStyleId),
-          );
-        });
-      };
-
-      row.onclick = selectStyle;
-      row.onkeydown = (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          selectStyle();
-        }
-      };
-
-      row.append(info, previewBtn);
-      list.append(row);
-    });
-  }
-
-  async function loadCoaches() {
-    try {
-      const res = await fetch("/api/coaches");
-      if (!res.ok) throw new Error("Failed to load coaches");
-      const data = await res.json();
-      if (Array.isArray(data.coaches) && data.coaches.length > 0) {
-        const previousId = preferredCoach || currentCoach()?.id || "david";
-        coaches = data.coaches;
-        const found = coaches.findIndex((c) => c.id === previousId);
-        selectedIndex = found >= 0 ? found : 0;
-      }
-      if (Array.isArray(data.voiceStyles) && data.voiceStyles.length > 0) {
-        voiceStyles = data.voiceStyles;
-      }
-    } catch {
-      // Keep fallback roster so UI is always immediately usable
+      label.textContent = "Pick a destination on the map";
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "card-action";
+      action.textContent = "Open map";
+      action.onclick = () => { openMap(); planRoute(); };
+      foot.append(label, action);
+      card.append(foot);
+      thread.append(card);
     }
-    renderRoster();
-    renderVoiceStyles();
-    selectCoach(selectedIndex, { previewReveal: false });
+    if (!restoring && Object.hasOwn(turn, "nextScene")) records.refresh().catch(() => {});
+    if (!restoring && turn.workoutScene && workout?.id === turn.workoutScene.workoutId) {
+      workout.scene = turn.workoutScene;
+      renderWorkoutScene(workout);
+      records.refresh().catch(() => {});
+    }
+    if (!restoring && turn.planMinutes && records.data) {
+      records.data.plan = { minutes: turn.planMinutes, steps: turn.planSteps, groups: turn.planGroups };
+      records.data.planChart = turn.chart?.metric === "session_plan" ? turn.chart : null;
+    }
+    if (turn.chart?.metric === "session_plan") latestPlanChart = turn.chart;
+    if (turn.chart) appendChartCard(turn.chart, restoring);
+    scrollThread(!restoring);
   }
 
-  // =========================================================================
-  // SAFE INLINE F13 ESPRESSO SVG CHART RENDERING (STRICT ALLOWLIST)
-  // =========================================================================
-  const ALLOWED_SVG_TAGS = new Set([
-    "svg",
-    "g",
-    "defs",
-    "lineargradient",
-    "radialgradient",
-    "stop",
-    "clippath",
-    "path",
-    "line",
-    "polyline",
-    "polygon",
-    "rect",
-    "circle",
-    "ellipse",
-    "text",
-    "tspan",
-    "title",
-    "desc",
-  ]);
-  const BLOCKED_SVG_ATTRS = new Set([
-    "style",
-    "href",
-    "xlink:href",
-    "src",
-    "xmlns:xlink",
-  ]);
-  const DANGEROUS_SVG_VAL_RE =
-    /(?:javascript:|vbscript:|data:|expression\s*\(|@import)/i;
+  // ---------------------------------------------------------------- charts
+  const ALLOWED_SVG_TAGS = new Set(["svg", "g", "defs", "lineargradient", "radialgradient", "stop", "clippath", "path", "line", "polyline", "polygon", "rect", "circle", "ellipse", "text", "tspan", "title", "desc"]);
+  const BLOCKED_SVG_ATTRS = new Set(["style", "href", "xlink:href", "src", "xmlns:xlink"]);
+  const DANGEROUS_SVG_VAL_RE = /(?:javascript:|vbscript:|data:|expression\s*\(|@import)/i;
   const SAFE_LOCAL_URL_RE = /^url\(#[-A-Za-z0-9_]+\)$/i;
 
   function mountSafeSvg(container, rawSvg) {
-    if (
-      typeof rawSvg !== "string" ||
-      rawSvg.length > 200_000 ||
-      !rawSvg.includes("<svg")
-    ) {
-      return false;
-    }
+    if (typeof rawSvg !== "string" || rawSvg.length > 200_000 || !rawSvg.includes("<svg")) return false;
     try {
       const doc = new DOMParser().parseFromString(rawSvg, "image/svg+xml");
       const parsedSvg = doc.documentElement;
-      if (
-        !parsedSvg ||
-        parsedSvg.tagName.toLowerCase() !== "svg" ||
-        doc.querySelector("parsererror")
-      ) {
-        return false;
-      }
-
-      // Remove any disallowed elements before attribute scrubbing
+      if (!parsedSvg || parsedSvg.tagName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) return false;
       for (const node of [...parsedSvg.querySelectorAll("*")]) {
-        if (!ALLOWED_SVG_TAGS.has(node.tagName.toLowerCase())) {
-          node.remove();
-        }
+        if (!ALLOWED_SVG_TAGS.has(node.tagName.toLowerCase())) node.remove();
       }
-
-      // Scrub attributes on root <svg> AND all surviving descendants
       for (const el of [parsedSvg, ...parsedSvg.querySelectorAll("*")]) {
         for (const attr of [...el.attributes]) {
           const name = attr.name.toLowerCase();
           const val = attr.value.trim();
-          const isBlockedAttr =
-            name.startsWith("on") || BLOCKED_SVG_ATTRS.has(name);
-          const hasUnsafeUrl =
-            /url\s*\(/i.test(val) && !SAFE_LOCAL_URL_RE.test(val);
-          if (isBlockedAttr || DANGEROUS_SVG_VAL_RE.test(val) || hasUnsafeUrl) {
-            el.removeAttribute(attr.name);
-          }
+          const blocked = name.startsWith("on") || BLOCKED_SVG_ATTRS.has(name);
+          const unsafeUrl = /url\s*\(/i.test(val) && !SAFE_LOCAL_URL_RE.test(val);
+          if (blocked || DANGEROUS_SVG_VAL_RE.test(val) || unsafeUrl) el.removeAttribute(attr.name);
         }
       }
-
       if (!parsedSvg.getAttribute("viewBox")) {
         const w = parseFloat(parsedSvg.getAttribute("width")) || 340;
         const h = parseFloat(parsedSvg.getAttribute("height")) || 160;
@@ -956,7 +673,6 @@
       parsedSvg.removeAttribute("width");
       parsedSvg.removeAttribute("height");
       parsedSvg.setAttribute("preserveAspectRatio", "xMidYMid meet");
-
       container.replaceChildren(document.importNode(parsedSvg, true));
       return true;
     } catch {
@@ -964,229 +680,87 @@
     }
   }
 
-  function freshChat() {
-    showError("");
-    clearReactionVideo();
-    chatGeneration++;
-    chatStartedAt = Date.now();
-    sessionHasPlanUpdate = false;
-    pinChart(records.data?.planChart);
-    intro.hidden = false;
-    $("messages").replaceChildren(intro, figureSlot);
-    $("summary").hidden = true;
-    $("message").value = "";
-    syncControls();
-    updateStarters();
-  }
+  // The footer says what the data is, never where it was computed.
+  const CHART_SOURCES = {
+    hr_comparison: "Recorded heart rate",
+    pace_trend: "Recorded speed",
+    weekly_distance: "Your recorded workouts",
+    session_plan: "Planned effort",
+  };
 
-  function updateStarters() {
-    const pills = $("prompt-pills");
-    const welcome = $("initial-dialogue");
-    if (intro.hidden) { pills.hidden = true; return; }
-    const paused = workout?.status === "paused";
-    welcome.textContent = workout
-      ? (paused ? "Taking a breather. How did that feel?" : "How’s the effort feeling?")
-      : "What are we doing today?";
-    const prompts = workout
-      ? [paused ? "Review the workout so far" : "How’s my pace?", liveHr ? "Check my heart rate" : "How far have I gone?"]
-      : ["Plan a run", "Plan a ride"];
-    if (!$("summary").hidden) {
-      welcome.textContent = "How did that workout feel?";
-      prompts.splice(0, 2, "Review my workout", "Plan my next session");
-    }
-    pills.hidden = false;
-    [...pills.children].forEach((button, i) => {
-      if (button.textContent !== prompts[i]) button.textContent = prompts[i];
-    });
-  }
-
-  function showHistory(conversation) {
-    $("history-workouts").setAttribute("aria-pressed", String(!conversation));
-    $("history-conversation").setAttribute("aria-pressed", String(conversation));
-    $("workout-history").hidden = conversation;
-    const panel = $("conversation-history");
-    panel.hidden = !conversation;
-    if (conversation) panel.scrollTop = panel.scrollHeight;
-  }
-
-  function addHistory(text, speaker, isUser = false) {
-    const entry = document.createElement("p");
-    entry.className = isUser ? "history-user" : "history-coach";
-    const name = document.createElement("strong");
-    name.textContent = speaker;
-    entry.append(name, document.createTextNode(text));
-    const panel = $("conversation-history");
-    const following = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 30;
-    $("history-feed").append(entry);
-    $("history-empty").hidden = true;
-    if (!$("history-panel").hidden && !panel.hidden && following) panel.scrollTop = panel.scrollHeight;
-  }
-
-  function appendUserBubble(text) {
-    addHistory(text, "You", true);
-  }
-
-  function appendCoachTurn(turn, restoring = false) {
-    $("thinking-indicator")?.remove();
-    addHistory(turn.reply, turn.coachName || currentCoach().name);
-    intro.hidden = true;
-    $("messages").querySelector(".coach-turn")?.remove();
-    const wrap = document.createElement("div");
-    wrap.className = "coach-turn";
-
-    const p = document.createElement("p");
-    p.className = "coach-reply-text";
-    p.textContent = turn.reply;
-    wrap.append(p);
-
-    if (turn.routeRequested && window.webkit?.messageHandlers?.sensors) {
-      const route = document.createElement("button");
-      route.className = "subaction";
-      route.textContent = "Choose destination on map";
-      route.onclick = () => $("open-map").click();
-      wrap.append(route);
-    }
-    if (!restoring && Object.hasOwn(turn, "nextScene")) records.refresh().catch(() => {});
-    if (!restoring && turn.workoutScene && workout?.id === turn.workoutScene.workoutId) {
-      workout.scene = turn.workoutScene;
-      renderWorkoutScene(workout);
-      records.refresh().catch(() => {});
-    }
-    if (turn.chart || turn.planMinutes) {
-      sessionHasPlanUpdate = true;
-      if (!restoring && records.data && turn.planMinutes) {
-        records.data.plan = {minutes:turn.planMinutes, steps:turn.planSteps, groups:turn.planGroups};
-        records.data.planChart = turn.chart?.metric === "session_plan" ? turn.chart : null;
-        minutes = turn.planMinutes;
-        updatePlanCopy();
-      }
-      pinChart(turn.chart);
-    }
-    figureSlot.before(wrap);
-  }
-
-  function pinChart(chart) {
-    pinnedChart = chart;
-    const plan = chart?.metric === "session_plan";
-    const host = $("critical-graph");
-    const key = chart?.svg ? JSON.stringify([chart.metric, chart.title, chart.subtitle, chart.svg, chart.illustrationTurnId, chart.illustration, chart.totalSeconds]) : null;
-    if (key === pinnedChartKey) return;
-    pinnedChartKey = key;
-    host.replaceChildren();
-    if (!chart?.svg) {
-      renderWorkoutScene(workout);
-      return;
-    }
+  function appendChartCard(chart, restoring) {
+    if (!chart?.svg) return;
+    const plan = chart.metric === "session_plan";
     const card = document.createElement("figure");
-    card.className = "chart-card";
-
+    card.className = "card chart-card";
     const head = document.createElement("div");
-    head.className = "chart-card-head";
-
+    head.className = "card-head";
     const title = document.createElement("figcaption");
-    title.className = "chart-card-title";
-    title.textContent = chart.title || "Heart rate vs. normal";
+    title.className = "card-title";
+    title.textContent = chart.title || (plan ? "Session plan" : "Your workout");
     head.append(title);
-
-    if (
-      chart.metric === "hr_comparison" &&
-      Number.isFinite(chart.summary?.deltaBpm)
-    ) {
+    if (chart.metric === "hr_comparison" && Number.isFinite(chart.summary?.deltaBpm)) {
       const d = chart.summary.deltaBpm;
-      const deltaText = document.createElement("span");
-      deltaText.className = "delta-inline tabular";
-      deltaText.classList.toggle("is-normal", Math.abs(d) <= 5);
-      deltaText.textContent = `${d >= 0 ? "+" : ""}${d} bpm`;
-      head.append(deltaText);
+      const delta = document.createElement("span");
+      delta.className = "card-delta tabular";
+      delta.classList.toggle("is-normal", Math.abs(d) <= 5);
+      delta.textContent = `${d >= 0 ? "+" : "−"}${Math.abs(d)} bpm`;
+      head.append(delta);
     }
-
     const svgWrap = document.createElement("div");
-    svgWrap.className = "chart-svg-wrap";
-    const mounted = mountSafeSvg(svgWrap, chart.svg);
-
+    svgWrap.className = "chart-svg";
+    if (!mountSafeSvg(svgWrap, chart.svg)) return;
+    card.append(head);
+    if (chart.subtitle) {
+      const meta = document.createElement("p");
+      meta.className = "card-meta";
+      meta.textContent = chart.subtitle;
+      card.append(meta);
+    }
+    card.append(svgWrap);
     const foot = document.createElement("div");
-    foot.className = "chart-card-foot";
-    const sub = document.createElement("span");
-    function updateChartArt(chart) {
-      if (!plan && chart.illustration) {
-        const art = document.createElement("div");
-        art.style.maxWidth = "72px";
-        if (mountSafeSvg(art, chart.illustration)) head.append(art);
-      }
-      sub.textContent = chart.subtitle || (plan ? "Planned effort" : "Recorded workout");
+    foot.className = "card-foot";
+    const source = document.createElement("span");
+    source.textContent = CHART_SOURCES[chart.metric] || "Recorded workout";
+    foot.append(source);
+    if (plan) {
+      decorateSessionTimeline(svgWrap.firstElementChild, chart);
+      card.dataset.plan = "true";
+      const start = document.createElement("button");
+      start.type = "button";
+      start.className = "card-action plan-start";
+      const sport = chart.sport === "ride" || records.data?.plan?.sport === "ride" ? "ride" : "run";
+      start.textContent = sport === "ride" ? "Start ride" : "Start run";
+      start.hidden = Boolean(workout);
+      start.onclick = () => startWorkout(sport);
+      foot.append(start);
     }
-    updateChartArt(chart);
-    if (!plan && mounted && chart.illustrationTurnId) {
-      fetch("/api/turn", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "illustrate", turnId: chart.illustrationTurnId }),
-      }).then(async response => {
-        if (response.ok) updateChartArt(await response.json());
-      }).catch(() => {}); // The measured graph is already visible.
-    }
-    foot.append(sub);
-
-    if (mounted) {
-      card.append(head, svgWrap, foot);
-      host.append(card);
-      if (plan) decorateSessionTimeline(svgWrap.firstElementChild, chart);
-    }
+    card.append(foot);
+    // The measured chart is the card. The generated illustration of the same
+    // series rendered pale and unreadable in the thread (and as a broken 44px
+    // corner icon before), so it isn't requested or shown here.
+    thread.append(card);
     renderWorkoutScene(workout);
+    if (!restoring && liveResultsOn()) return showLiveResult(card.cloneNode(true));
+    return card;
   }
 
-  function openStartedWorkout() {
-    showTab("map");
-    records.refresh().catch(err => showError(err.message));
-  }
-
-  function showThinkingIndicator() {
-    const el = document.createElement("div");
-    el.className = "thinking-turn";
-    el.id = "thinking-indicator";
-    const label = document.createElement("span");
-    label.textContent = `${currentCoach().name} is checking`;
-    const dots = document.createElement("span");
-    dots.className = "thinking-dots";
-    dots.setAttribute("aria-hidden", "true");
-    dots.append(
-      document.createElement("span"),
-      document.createElement("span"),
-      document.createElement("span"),
-    );
-    el.append(label, dots);
-    figureSlot.before(el);
-    return el;
-  }
-
-  // =========================================================================
-  // CORE CONVERSATION TURN (/api/turn)
-  // =========================================================================
+  // ---------------------------------------------------------------- turns
   async function sendTurn(input, signal) {
-    if (sending) throw new Error("Wait for the current turn to finish.");
+    if (sending) throw new Error("Wait for the current answer to finish.");
     sending = true;
     syncControls();
     showError("");
     player.unlock();
-    if (!hrPopover.hidden) {
-      setMonitorMenu(false);
-    }
-
     const generation = chatGeneration;
-    let optimisticShown = false;
-    if (input.text) {
-      appendUserBubble(input.text);
-      optimisticShown = true;
-    }
-    const thinkingEl = showThinkingIndicator();
-
+    const coach = currentCoach();
+    if (input.text) appendUser(input.text);
+    clearLiveResult(); // a new question replaces the last answer on the live screen
+    const thinking = showThinking();
     try {
-      const coach = currentCoach();
       if (workout) await records.flushSamples().catch(() => {});
-      const response = await fetch("/api/turn", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const turn = await api.request("/api/turn", {
+        json: {
           ...input,
           coach: coach.id,
           deferIllustration: true,
@@ -1194,51 +768,26 @@
           live: records.liveReadings(),
           chatStartedAt,
           turnId: crypto.randomUUID(),
-        }),
+        },
         signal,
       });
-
-      const turn = await response.json();
-      if (!response.ok) {
-        throw new Error(turn.error || "Could not reach the coach.");
-      }
-
-      thinkingEl.remove();
-
-      if (generation !== chatGeneration) {
-        if (turn.startedWorkout) await records.refresh();
+      thinking.remove();
+      // A coach switch or fresh chat while waiting: never show or play the old coach's answer.
+      if (generation !== chatGeneration || coach.id !== currentCoach().id) {
+        if (turn?.startedWorkout) await records.refresh().catch(() => {});
         return turn;
       }
-      const message = input.text || turn.transcript || "(Voice message)";
-      if (!optimisticShown) {
-        appendUserBubble(message);
-      }
-
+      if (!input.text) appendUser(turn.transcript);
       if (turn.turnId) displayedTurns.add(turn.turnId);
       appendCoachTurn(turn);
       if (turn.startedWorkout) openStartedWorkout();
-
-      if (turn.planMinutes && !workout) {
-        minutes = turn.planMinutes;
-        updatePlanCopy();
+      if (turn.reaction) playReaction(turn.reaction);
+      if (voiceState === "off" && !muted && turn.reply) {
+        player.speak({ text: turn.reply, voiceId: turn.voiceId || coach.voiceId, style: turn.voiceStyle || coach.voiceStyle, coach: coach.id });
       }
-
-      if (turn.reactionClip) {
-        playReactionClip(turn.reactionClip, turn.reaction);
-      }
-
-      if (voiceState === "off" && !muted && turn.reply && currentCoach().id === coach.id) {
-        player.speak({
-          text: turn.reply,
-          voiceId: turn.voiceId || coach.voiceId,
-          style: turn.voiceStyle || coach.voiceStyle,
-          coach: turn.coachId || coach.id,
-        });
-      }
-
       return turn;
     } catch (error) {
-      thinkingEl.remove();
+      thinking.remove();
       throw error;
     } finally {
       sending = false;
@@ -1246,365 +795,1008 @@
     }
   }
 
-  // =========================================================================
-  // CREATE CUSTOM FUNKO POP COACH (/api/coaches/custom)
-  // =========================================================================
-  document.querySelectorAll(".vibe-pill").forEach((pill) => {
-    pill.onclick = () => {
-      selectedVibe = pill.dataset.vibe || pill.textContent.trim();
-      document.querySelectorAll(".vibe-pill").forEach((p) => {
-        p.setAttribute("aria-checked", String(p === pill));
-      });
-    };
-  });
-
-  $("create-form").onsubmit = async (event) => {
-    event.preventDefault();
-    const nameInput = $("custom-name");
-    const appearanceInput = $("custom-appearance");
-    const errorEl = $("create-error");
-    const submitBtn = $("create-submit");
-    const submitLabel = $("create-submit-label");
-    const spinner = submitBtn.querySelector(".cta-spinner");
-
-    const name = nameInput.value.trim();
-    const appearance = appearanceInput.value.trim();
-    errorEl.textContent = "";
-
-    if (!name) {
-      errorEl.textContent = "Give your coach a name first.";
-      nameInput.focus();
-      return;
-    }
-
-    const chosenStyle = voiceStyles.find((s) => s.id === selectedStyleId);
-
-    player.stop();
-    clearPreviewPlayingState();
-    submitBtn.disabled = true;
-    nameInput.disabled = true;
-    appearanceInput.disabled = true;
-    spinner.hidden = false;
-    submitLabel.textContent = "Sculpting vinyl coach…";
-
-    try {
-      const response = await fetch("/api/coaches/custom", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          vibe: selectedVibe,
-          appearance,
-          voiceStyle: selectedStyleId,
-          gradiumVoiceId: chosenStyle?.voiceId || null,
-        }),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.coach) {
-        throw new Error(data.error || "Could not create custom coach.");
-      }
-
-      coaches.push(data.coach);
-      renderRoster();
-      const newIndex = coaches.length - 1;
-      freshChat();
-      selectCoach(newIndex, { previewReveal: true });
-
-      nameInput.value = "";
-      appearanceInput.value = "";
-      createSheet.close();
-      pickerSheet.close();
-      profileSheet.close();
-
-      showView("session");
-      showTab("chat");
-
-      const welcomeTurn = {
-        reply: `Hey! I'm ${data.coach.name}. ${data.coach.cue || "Ready when you are—let's run together."}`,
-        voiceId: data.coach.voiceId || chosenStyle?.voiceId,
-        voiceStyle: data.coach.voiceStyle || selectedStyleId,
-        coachId: data.coach.id,
-      };
-      appendCoachTurn(welcomeTurn);
-
-      if (!muted) {
-        player.speak({
-          text: welcomeTurn.reply,
-          voiceId: welcomeTurn.voiceId,
-          style: welcomeTurn.voiceStyle,
-          coach: data.coach.id,
-        });
-      }
-    } catch (error) {
-      errorEl.textContent =
-        error.message || "Could not create coach. Try again.";
-    } finally {
-      submitBtn.disabled = false;
-      nameInput.disabled = false;
-      appearanceInput.disabled = false;
-      spinner.hidden = true;
-      submitLabel.textContent = "Create & start session";
-    }
-  };
-
-  // =========================================================================
-  // EVENT WIRING: NAVIGATION, SHEETS, VOICE, COMPOSER, WORKOUT
-  // =========================================================================
-  function cancelOpeningVoice() {
-    if (!openingVoice) return;
-    openingVoice.abort();
-    openingVoice = null;
-    voiceOptions.onState("off");
-  }
-
-  $("home-start").onclick = async () => {
-    if (viewHome.hidden) return;
-    if (!workout) freshChat();
-    player.unlock();
-    showView("session");
-    showTab("chat");
-    const coach = currentCoach();
-    const greeting = workout?.status === "paused" ? "Welcome back. Your workout is paused. Ready to carry on?"
-      : workout ? "Welcome back. Your workout is still recording. How’s it going?"
-      : { mei: "Hey, it’s Mei. How much time have we got today?", nia: "Hey, it’s Nia. What are we running today?",
-          luca: "Hey, it’s Luca. Fancy an easy one?", david: "Hey, it’s David. What do you feel like doing today?" }[coach.id]
-        || "Hi, it’s " + coach.name + ". What would you like to do today?";
-    appendCoachTurn({ reply: greeting, coachName: coach.name });
-    const opening = new AbortController();
-    openingVoice = opening;
-    voiceOptions.onState(muted ? "connecting" : "speaking");
-    try {
-      if (!muted) await player.speak({ text: greeting, voiceId: coach.voiceId, style: coach.voiceStyle, coach: coach.id, signal: opening.signal });
-      if (nativeVoice && !opening.signal.aborted) await player.suspend();
-      if (!opening.signal.aborted) voice.start();
-    } finally {
-      if (openingVoice === opening) openingVoice = null;
-    }
-  };
-
-  $("history-open").onclick = () => {
-    showTab("history");
-    showHistory(!$("conversation-history").hidden);
-  };
-  $("history-workouts").onclick = () => showHistory(false);
-  $("history-conversation").onclick = () => showHistory(true);
-
-  $("btn-home").onclick = () => {
-    showView("home");
-  };
-
-  function openProfile() {
-    player.unlock();
-    profileSheet.showModal();
-  }
-
-  function openPicker() {
-    cancelOpeningVoice();
-    voice.stop();
-    player.stop();
-    profileSheet.close();
-    pickerSheet.showModal();
-    syncPickerMotion();
-    const activeCard = $("roster").children[selectedIndex];
-    activeCard?.querySelector(".choose-character")?.focus();
-  }
-
-  function syncPickerMotion() {
-    const clip = pickerSheet.open && !document.hidden && !prefersReducedMotion() ? "idle" : "poster";
-    for (const img of $("roster").querySelectorAll("[data-motion-coach]")) {
-      const url = "assets/coaches/motion/" + img.dataset.motionCoach + "/" + clip + ".webp";
-      if (img.getAttribute("src") !== url) img.src = url;
-    }
-  }
-  pickerSheet.addEventListener("close", syncPickerMotion);
-  document.addEventListener("visibilitychange", syncPickerMotion);
-  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", syncPickerMotion);
-  function openCreate(returnTo = "picker") {
-    player.stop();
-    clearPreviewPlayingState();
-    createReturnTarget = returnTo;
-    profileSheet.close();
-    pickerSheet.close();
-    createSheet.showModal();
-    $("custom-name").focus();
-  }
-
-  $("home-picker").onclick = openPicker;
-  $("home-character").onclick = figureButton.onclick = () => {
-    coachMotion.tap();
-  };
-  $("home-profile-btn").onclick = openProfile;
-  $("session-profile-btn").onclick = openProfile;
-  $("close-profile").onclick = () => profileSheet.close();
-
-  $("profile-change-coach").onclick = openPicker;
-  $("profile-create-coach").onclick = () => openCreate("profile");
-
-  const stravaLink = $("strava-login");
-  const stravaBrowser = window.webkit?.messageHandlers?.stravaLogin;
-  if (stravaBrowser) {
-    stravaLink.onclick = event => {
-      event.preventDefault();
-      stravaBrowser.postMessage({});
-    };
-  } else if (hasSensors) {
-    $("strava-action").textContent = "Copy sign-in link";
-    stravaLink.onclick = async event => {
-      event.preventDefault();
-      try {
-        await navigator.clipboard.writeText(stravaLink.href);
-        $("strava-note").textContent = "Link copied. Paste it into Safari to sign in.";
-      } catch {
-        $("strava-note").textContent = "Open www.strava.com/login in Safari.";
-      }
-    };
-  }
-
-  $("profile-monitor").onclick = () => {
-    profileSheet.close();
-    showView("session");
-    showTab("chat");
-    setMonitorMenu(true);
-    pairMonitor();
-  };
-
-  $("back-to-profile").onclick = () => {
-    player.stop();
-    clearPreviewPlayingState();
-    pickerSheet.close();
-    openProfile();
-  };
-
-  pickerSheet.addEventListener("cancel", () => { player.stop(); clearPreviewPlayingState(); });
-  $("close-picker").onclick = () => {
-    player.stop();
-    clearPreviewPlayingState();
-    pickerSheet.close();
-  };
-
-  $("open-create").onclick = () => openCreate("picker");
-
-  $("back-from-create").onclick = () => {
-    player.stop();
-    clearPreviewPlayingState();
-    createSheet.close();
-    if (createReturnTarget === "profile") openProfile();
-    else openPicker();
-  };
-
-  $("close-create").onclick = () => {
-    player.stop();
-    clearPreviewPlayingState();
-    createSheet.close();
-  };
-
-  // Close dialogs on backdrop click
-  [profileSheet, pickerSheet, createSheet].forEach((dlg) => {
-    dlg.addEventListener("click", (e) => {
-      if (e.target === dlg) {
-        player.stop();
-        clearPreviewPlayingState();
-        dlg.close();
-      }
-    });
-  });
-
   $("message").oninput = syncControls;
-  voiceButton.onclick = () => {
-    showError("");
-    if (openingVoice) {
-      cancelOpeningVoice();
-      player.stop();
-    } else if (voiceState !== "off") {
-      voice.stop();
-    } else if (!sending) {
-      if (nativeVoice) player.suspend().then(() => { if (voiceState === "off") voice.start(); });
-      else { player.stop(); voice.start(); }
-    }
-  };
-
-  const spokenReplies = $("spoken-replies");
-  spokenReplies.checked = !muted;
-  spokenReplies.onchange = () => {
-    muted = !spokenReplies.checked;
-    localStorage.setItem("david-spoken-replies", muted ? "off" : "on");
-    if (muted && voiceState === "off") player.stop();
-  };
-
   $("composer").onsubmit = async (event) => {
     event.preventDefault();
     const field = $("message");
     const text = field.value.trim();
     if (!text || sending || voiceState !== "off") return;
     field.value = "";
+    syncControls();
     try {
       await sendTurn({ text });
     } catch (error) {
-      showError(error.message || "The coach is offline. Try again.");
+      if (error?.name !== "AbortError") showError(error.message);
     }
   };
+  $("voice-button").onclick = toggleVoice;
+  $("voice-end").onclick = () => voice.stop();
+  $("voice-mute").onclick = () => {
+    const next = $("voice-mute").getAttribute("aria-pressed") !== "true";
+    window.davidVoice?.setMicMuted?.(next);
+    $("voice-mute").setAttribute("aria-pressed", String(next));
+    $("voice-mute").setAttribute("aria-label", next ? "Unmute microphone" : "Mute microphone");
+  };
 
-  document.querySelectorAll(".prompt-pill").forEach((pill) => {
-    pill.onclick = async () => {
-      const prompt = pill.textContent;
-      if (!prompt || sending || voiceState !== "off") return;
-      try {
-        await sendTurn({ text: prompt });
-      } catch (error) {
-        showError(error.message || "The coach is offline. Try again.");
+  // ---------------------------------------------------------------- coach
+  function persistChat() {
+    store.set("david-chat", JSON.stringify({ coach: currentCoach().id, startedAt: chatStartedAt }));
+  }
+
+  function freshChat() {
+    showError("");
+    chatGeneration++;
+    chatStartedAt = Date.now();
+    persistChat();
+    runCards.clear();
+    lastCoachLine = { text: "", at: 0 };
+    thread.replaceChildren();
+    showHome();
+    $("message").value = "";
+    syncControls();
+  }
+
+  function applyCoach() {
+    const c = currentCoach();
+    const avatar = avatarFor(c);
+    $("nav-face").src = avatar;
+    $("nav-name").textContent = c.name;
+    $("coach-switch").setAttribute("aria-label", "Coach: " + c.name + ". Change coach");
+    $("message").placeholder = "Ask " + c.name.split(" ")[0];
+    greeting.textContent = (isPreset(c) && GREETINGS[c.id]) ||
+      (c.custom && typeof c.cue === "string" && c.cue.trim() && !/^Ready when you are/.test(c.cue) ? c.cue.trim() : "") ||
+      "Hi, it’s " + c.name.split(" ")[0] + ". What would you like to do today?";
+    const homeFigure = $("home-figure");
+    const homeSrc = cutoutFor(c);
+    if (homeFigure.getAttribute("src") !== homeSrc) {
+      homeFigure.classList.remove("is-loaded");
+      homeFigure.src = homeSrc;
+      if (homeFigure.complete && homeFigure.naturalWidth) homeFigure.classList.add("is-loaded");
+    }
+    homeFigure.alt = c.name;
+    homeFigure.parentElement.classList.toggle("is-figure", !isPreset(c) && !c.cutout);
+    $("profile-coach-avatar").src = avatar;
+    // Custom coaches only have a full figure: zoom the round avatar onto the head.
+    const headCrop = /-(?:avatar|face)\.png$/.test(avatar);
+    for (const img of [$("nav-face"), $("profile-coach-avatar")]) img.parentElement.classList.toggle("is-figure", !isPreset(c) && !headCrop);
+    $("profile-coach-name").textContent = c.name;
+    $("onboarding-title").textContent = "Meet " + c.name + ".";
+    $("onboarding-figure").src = poseFor(c, "welcome");
+    $("live-figure").alt = c.name;
+    $("finish-figure").alt = c.name;
+    renderLiveFigure();
+    syncControls();
+  }
+
+  function chooseCoach(index) {
+    const previous = currentCoach().id;
+    selectedIndex = Math.max(0, Math.min(index, coaches.length - 1));
+    const c = currentCoach();
+    preferredCoach = c.id;
+    store.set("david-selected-coach", c.id);
+    if (c.id !== previous) {
+      stopAllVoice();
+      clearReaction();
+      freshChat();
+      window.davidVoice?.setCoach?.(c.id);
+      announce(c.name + " is your coach");
+    }
+    applyCoach();
+  }
+
+  async function loadCoaches() {
+    try {
+      const data = await api.request("/api/coaches");
+      if (Array.isArray(data?.coaches) && data.coaches.length) {
+        const keep = preferredCoach || currentCoach().id;
+        coaches = orderCoaches(data.coaches);
+        const found = coaches.findIndex((c) => c.id === keep);
+        selectedIndex = found >= 0 ? found : Math.max(0, coaches.findIndex((c) => c.id === "david"));
       }
-    };
+    } catch {
+      // Keep the bundled roster so the picker always works.
+    }
+    applyCoach();
+    if (pickerSheet.open) renderPicker(pickerIndex);
+  }
+
+  // ---------------------------------------------------------------- picker
+  let pickerIndex = 0;
+  let previewKey = null;
+
+  function clearPreviewPlaying() {
+    previewKey = null;
+    $("picker-bubble").classList.remove("is-playing");
+    for (const slide of $("picker-track").children) slide.classList.remove("is-speaking");
+  }
+
+  function renderPicker(focusIndex = selectedIndex) {
+    const track = $("picker-track");
+    const slides = coaches.map((c, i) => {
+      const slide = document.createElement("button");
+      slide.type = "button";
+      slide.className = "picker-slide";
+      slide.dataset.index = String(i);
+      slide.setAttribute("aria-label", c.name);
+      const ground = document.createElement("span");
+      ground.className = "figure-ground on-white";
+      const img = document.createElement("img");
+      img.className = "cutout";
+      img.src = cutoutFor(c);
+      img.alt = "";
+      img.loading = Math.abs(i - focusIndex) <= 1 ? "eager" : "lazy";
+      ground.append(img);
+      slide.append(ground);
+      slide.onclick = () => scrollPickerTo(i, true);
+      return slide;
+    });
+    track.replaceChildren(...slides);
+    $("picker-dots").replaceChildren(...coaches.map(() => document.createElement("i")));
+    updatePickerInfo(focusIndex);
+    requestAnimationFrame(() => scrollPickerTo(focusIndex, false));
+  }
+
+  function scrollPickerTo(index, smooth) {
+    const track = $("picker-track");
+    const slide = track.children[index];
+    if (!slide) return;
+    const left = slide.offsetLeft - (track.clientWidth - slide.offsetWidth) / 2;
+    track.scrollTo({ left, behavior: smooth && !prefersReducedMotion() && !document.hidden ? "smooth" : "auto" });
+    // Keep the labels in step even when the scroll event is late or skipped.
+    if (!smooth || document.hidden) updatePickerInfo(index);
+  }
+
+  function updatePickerInfo(index) {
+    pickerIndex = Math.max(0, Math.min(index, coaches.length - 1));
+    const c = coaches[pickerIndex];
+    if (!c) return;
+    $("picker-name").textContent = c.name;
+    $("picker-role").textContent = coachSubtitle(c);
+    $("picker-role").hidden = !coachSubtitle(c);
+    const line = c.cue || c.tagline || "";
+    $("picker-line").textContent = line;
+    $("picker-bubble").hidden = !line;
+    $("picker-choose").textContent = "Coach with " + c.name.split(" ")[0];
+    [...$("picker-track").children].forEach((el, i) => el.classList.toggle("is-current", i === pickerIndex));
+    [...$("picker-dots").children].forEach((el, i) => el.classList.toggle("is-current", i === pickerIndex));
+  }
+
+  let pickerScrollFrame = 0;
+  $("picker-track").addEventListener("scroll", () => {
+    cancelAnimationFrame(pickerScrollFrame);
+    pickerScrollFrame = requestAnimationFrame(() => {
+      const track = $("picker-track");
+      const first = track.children[0];
+      if (!first) return;
+      const index = Math.round(track.scrollLeft / first.offsetWidth);
+      if (index !== pickerIndex) {
+        if (previewKey) { player.stop(); clearPreviewPlaying(); }
+        updatePickerInfo(index);
+      }
+    });
+  }, { passive: true });
+
+  async function playPreview() {
+    const c = coaches[pickerIndex];
+    if (!c) return;
+    player.unlock();
+    const key = "coach:" + c.id;
+    if (previewKey === key) {
+      player.stop();
+      clearPreviewPlaying();
+      return;
+    }
+    player.stop();
+    previewKey = key;
+    $("picker-bubble").classList.add("is-playing");
+    $("picker-track").children[pickerIndex]?.classList.add("is-speaking");
+    const result = await player.speak({
+      previewAsset: PREVIEW_CLIPS.has(c.id) && !c.custom ? "assets/coaches/" + c.id + "-preview.mp3?v=2" : undefined,
+      coach: c.id,
+      voiceId: c.voiceId,
+      style: c.voiceStyle,
+      text: c.cue || c.tagline || "Hey, I’m " + c.name + ".",
+    });
+    if (result?.source === "unavailable" && pickerSheet.open) $("picker-preview-status").textContent = "Voice preview unavailable.";
+    if (previewKey === key) clearPreviewPlaying();
+  }
+
+  function openPicker() {
+    player.stop();
+    clearPreviewPlaying();
+    profileSheet.close();
+    $("picker-preview-status").textContent = "";
+    pickerSheet.showModal();
+    renderPicker(selectedIndex);
+  }
+
+  function closePicker() {
+    player.stop();
+    clearPreviewPlaying();
+    pickerSheet.close();
+  }
+
+  $("coach-switch").onclick = openPicker;
+  $("close-picker").onclick = closePicker;
+  $("picker-bubble").onclick = playPreview;
+  $("picker-choose").onclick = () => {
+    const index = pickerIndex;
+    closePicker();
+    chooseCoach(index);
+  };
+  $("open-create").onclick = () => openCreate();
+  pickerSheet.addEventListener("close", () => { player.stop(); clearPreviewPlaying(); });
+
+  // ---------------------------------------------------------------- custom coach
+  let photo = null; // { mimeType, data, preview }
+  let createJob = null; // { coachId, detached, done }
+
+  function setCreateStep(step) {
+    createSheet.dataset.step = step;
+  }
+
+  function resetCreate() {
+    photo = null;
+    $("photo-preview").hidden = true;
+    $("photo-preview").removeAttribute("src");
+    $("sculpt-photo").hidden = true;
+    $("create-error").textContent = "";
+    $("custom-name").value = "";
+    $("custom-vibe").value = "";
+    setCreateControls(true);
+  }
+
+  function openCreate() {
+    player.stop();
+    closePicker();
+    profileSheet.close();
+    if (createJob && !createJob.done) {
+      createJob.detached = false;
+      setCreateStep("sculpting");
+    } else {
+      resetCreate();
+      setCreateStep("capture");
+    }
+    createSheet.showModal();
+  }
+
+  function closeCreate() {
+    createSheet.close();
+  }
+  // Closing mid-generation keeps the job running but never switches coach later.
+  createSheet.addEventListener("close", () => {
+    if (createJob && !createJob.done) createJob.detached = true;
   });
+  $("close-create").onclick = closeCreate;
+  $("close-create-2").onclick = closeCreate;
+  $("close-create-3").onclick = closeCreate;
+  $("skip-photo").onclick = () => {
+    photo = null;
+    $("photo-preview").hidden = true;
+    setCreateStep("details");
+    $("custom-name").focus();
+  };
+  $("photo-thumb").onclick = () => setCreateStep("capture");
 
-  $("tab-chat").onclick = () => showTab("chat");
-  $("tab-map").onclick = () => showTab("map");
+  async function downscalePhoto(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      let dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+      if (dataUrl.length > 6_000_000) dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+      return { mimeType: "image/jpeg", data: dataUrl.slice(dataUrl.indexOf(",") + 1), preview: dataUrl };
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
 
-  // =========================================================================
-  // WORKOUT TIMER & MAP TAB
-  // =========================================================================
-  let lastCueAt = 0;
-  let restored = false, lastFinished = null;
-  let previewFix = null, locating = false, previewStatus = "Locating you…";
+  async function takePhoto(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      photo = await downscalePhoto(file);
+      $("photo-preview").src = photo.preview;
+      $("photo-preview").hidden = false;
+      $("create-error").textContent = "";
+    } catch {
+      photo = null;
+      $("create-error").textContent = "That photo couldn’t be opened. Try another one.";
+    }
+    setCreateStep("details");
+    $("custom-name").focus();
+  }
+  $("photo-camera").onchange = takePhoto;
+  $("photo-library").onchange = takePhoto;
+
+  function setCreateControls(enabled) {
+    for (const id of ["custom-name", "custom-vibe", "create-submit", "photo-thumb", "close-create-2", "photo-camera", "photo-library", "skip-photo"]) {
+      $(id).disabled = !enabled;
+    }
+  }
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function sculpt(body) {
+    // The async contract answers 202 { coachId } and is polled; an older
+    // synchronous backend answers 201 { coach } directly.
+    const response = await api.request("/api/coaches/custom", { json: body, raw: true });
+    const first = await response.json().catch(() => null);
+    if (first?.coach) return first.coach;
+    const coachId = first?.coachId;
+    if (!coachId) throw new Error("Your coach couldn’t be sculpted. Try again.");
+    if (createJob) createJob.coachId = coachId;
+    const deadline = Date.now() + 3 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await wait(2000);
+      let job;
+      try {
+        job = await api.request("/api/coaches?job=" + encodeURIComponent(coachId));
+      } catch (error) {
+        if (error?.status === 0) continue; // offline blip: keep polling
+        throw error;
+      }
+      if (job?.status === "ready" && job.coach) return job.coach;
+      if (job?.status === "failed") throw new Error(job.error || "Your coach couldn’t be sculpted. Try again.");
+    }
+    throw new Error("Sculpting is taking too long. Try again.");
+  }
+
+  let sculptTimer = null;
+  function sculptProgress(on) {
+    clearInterval(sculptTimer);
+    const ring = createSheet.querySelector(".sculpt-ring");
+    if (!on) { ring.style.setProperty("--sculpt", "100%"); return; }
+    const started = Date.now();
+    ring.style.setProperty("--sculpt", "6%");
+    sculptTimer = setInterval(() => {
+      const t = (Date.now() - started) / 1000;
+      ring.style.setProperty("--sculpt", Math.min(94, 6 + 88 * (1 - Math.exp(-t / 45))).toFixed(1) + "%");
+    }, 400);
+  }
+
+  let revealedCoach = null;
+  $("create-form").onsubmit = async (event) => {
+    event.preventDefault();
+    if (createJob && !createJob.done) return;
+    const name = $("custom-name").value.trim();
+    const vibe = $("custom-vibe").value.trim();
+    $("create-error").textContent = "";
+    if (!name) {
+      $("create-error").textContent = "Give your coach a name first.";
+      $("custom-name").focus();
+      return;
+    }
+    setCreateControls(false);
+    const job = { coachId: null, detached: false, done: false };
+    createJob = job;
+    $("sculpt-title").textContent = "Sculpting " + name + "…";
+    $("sculpt-photo").hidden = !photo;
+    if (photo) $("sculpt-photo").src = photo.preview;
+    setCreateStep("sculpting");
+    sculptProgress(true);
+    const body = {
+      requestId: crypto.randomUUID(),
+      name,
+      vibe: vibe || "Warm and direct.",
+      ...(photo && { photo: { mimeType: photo.mimeType, data: photo.data } }),
+    };
+    try {
+      const coach = await sculpt(body);
+      job.done = true;
+      sculptProgress(false);
+      coaches = orderCoaches([...coaches.filter((c) => c.id !== coach.id), coach]);
+      selectedIndex = Math.max(0, coaches.findIndex((c) => c.id === preferredCoach));
+      if (job.detached || !createSheet.open) {
+        announce(coach.name + " is ready in Choose your coach.");
+        return;
+      }
+      showReveal(coach);
+    } catch (error) {
+      job.done = true;
+      sculptProgress(false);
+      if (createSheet.open && !job.detached) {
+        setCreateStep("details");
+        $("create-error").textContent = error.message;
+      } else {
+        showError(error.message);
+      }
+    } finally {
+      if (createJob === job) setCreateControls(true);
+    }
+  };
+  function showReveal(coach) {
+    revealedCoach = coach;
+    $("reveal-figure").src = cutoutFor(coach);
+    $("reveal-figure").alt = coach.name;
+    $("reveal-title").textContent = "Meet " + coach.name + ".";
+    $("reveal-line").textContent = coach.cue || "";
+    $("reveal-line").hidden = !coach.cue;
+    $("reveal-start").textContent = "Start running with " + coach.name.split(" ")[0];
+    stopClip($("reveal-figure").parentElement);
+    setCreateStep("reveal");
+  }
+  $("reveal-start").onclick = () => {
+    const coach = revealedCoach;
+    closeCreate();
+    if (!coach) return;
+    const index = coaches.findIndex((c) => c.id === coach.id);
+    if (index >= 0) chooseCoach(index);
+    if (!muted && coach.cue) {
+      player.unlock();
+      player.speak({ text: coach.cue, voiceId: coach.voiceId, style: coach.voiceStyle, coach: coach.id });
+    }
+  };
+  $("reveal-retry").onclick = () => {
+    setCreateStep("details");
+    $("custom-name").focus();
+  };
+
+  // ---------------------------------------------------------------- profile
+  function openProfile() {
+    player.unlock();
+    $("sources-note").textContent = "";
+    profileSheet.showModal();
+  }
+  $("profile-btn").onclick = openProfile;
+  $("close-profile").onclick = () => profileSheet.close();
+  $("profile-change-coach").onclick = openPicker;
+  // Start over with the same coach (the next runner, or a clean demo).
+  $("profile-new-chat").onclick = () => {
+    stopAllVoice();
+    clearReaction();
+    $("sheet-profile").close();
+    freshChat();
+    window.davidVoice?.setCoach?.(currentCoach().id);
+  };
+  $("profile-create-coach").onclick = () => openCreate();
+
+  const spokenReplies = $("spoken-replies");
+  spokenReplies.checked = !muted;
+  function setMuted(next) {
+    muted = next;
+    spokenReplies.checked = !muted;
+    store.set("david-spoken-replies", muted ? "off" : "on");
+    if (muted && voiceState === "off") player.stop();
+    syncControls();
+  }
+  spokenReplies.onchange = () => setMuted(!spokenReplies.checked);
+  const proactiveToggle = $("proactive-callouts");
+  proactiveToggle.checked = proactive;
+  proactiveToggle.onchange = () => {
+    proactive = proactiveToggle.checked;
+    store.set("david-proactive", proactive ? "on" : "off");
+  };
+
+  async function pairMonitor(noteEl) {
+    if (!hasSensors) {
+      noteEl.textContent = "Pair your heart-rate monitor in the David app on iPhone.";
+      return;
+    }
+    try {
+      if (!records.data) await records.refresh();
+      noteEl.textContent = "Searching for heart-rate monitors…";
+      records.post("pair");
+    } catch (error) {
+      noteEl.textContent = error.message;
+    }
+  }
+  $("profile-monitor").onclick = () => pairMonitor($("sources-note"));
+
+  const stravaBrowser = window.webkit?.messageHandlers?.stravaLogin;
+  async function openStrava(event, noteEl) {
+    if (stravaBrowser) {
+      event?.preventDefault();
+      stravaBrowser.postMessage({});
+    } else if (hasSensors) {
+      event?.preventDefault();
+      try {
+        await navigator.clipboard.writeText("https://www.strava.com/login");
+        noteEl.textContent = "Link copied. Paste it into Safari to sign in.";
+      } catch {
+        noteEl.textContent = "Open www.strava.com/login in Safari.";
+      }
+    } else if (!event) {
+      window.open("https://www.strava.com/login", "_blank", "noopener,noreferrer");
+    }
+  }
+  $("strava-login").onclick = (event) => openStrava(event, $("sources-note"));
+
+  // Dialog backdrops close their sheet.
+  for (const dlg of [profileSheet, pickerSheet, createSheet, library]) {
+    dlg.addEventListener("click", (event) => {
+      if (event.target !== dlg) return;
+      const box = dlg.getBoundingClientRect();
+      if (event.clientY < box.top || event.clientX < box.left || event.clientX > box.right) dlg.close();
+    });
+  }
+
+  // ---------------------------------------------------------------- onboarding
+  function maybeOnboard() {
+    if (store.get("david-onboarded")) return;
+    onboarding.showModal();
+  }
+  $("onboarding-continue").onclick = () => {
+    store.set("david-onboarded", "1");
+    onboarding.close();
+  };
+  onboarding.addEventListener("cancel", (event) => event.preventDefault());
+  $("onboarding-monitor").onclick = () => pairMonitor($("onboarding-monitor-status"));
+  $("onboarding-strava").onclick = () => openStrava(null, $("onboarding-lede"));
+
+  // ---------------------------------------------------------------- workout
+  const records = workoutClient({ onChange: renderRecorded, onError: showError });
+  const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
+  const updateWorld = createWorkoutWorlds($("scene-world"), mountSafeSvg);
+  const runCards = new Map();
+  const plainScene = "plain";
   let plannedRoute = [];
+  let lastSensor = {};
+  let lastCueAt = 0;
+  let previewFix = null;
+  let locating = false;
+  let previewStatus = "Locating you…";
+
+  function elapsedSeconds(w) {
+    if (!w) return 0;
+    const running = w.status === "active" ? Math.max(0, Date.now() - w.changed) : 0;
+    return Math.floor((Number(w.elapsedMs) + running) / 1000);
+  }
+  function clock(s) {
+    s = Math.max(0, Math.floor(s));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = String(s % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${String(m).padStart(2, "0")}:${sec}`;
+  }
+  const km = (meters) => (meters / 1000).toFixed(2);
+  const pace = (secondsPerKm) => Math.floor(secondsPerKm / 60) + ":" + String(Math.round(secondsPerKm % 60)).padStart(2, "0");
+
+  function startWorkout(sport = "run") {
+    showError("");
+    liveDismissed = null;
+    records.action("start", sport);
+  }
+
+  function openStartedWorkout() {
+    liveDismissed = null;
+    records.refresh().catch((error) => showError(error.message));
+  }
+
+  function planRoute() {
+    records.post("map", { track: workout?.track || [], route: plannedRoute, sport: workout?.sport || "run" });
+  }
+
   function previewLocation() {
     if (workout || locating || (previewFix && Date.now() - previewFix.at < 60000)) return;
-    if (!navigator.geolocation) { previewStatus = "Location unavailable."; return; }
+    if (!navigator.geolocation) { previewStatus = "Location isn’t available here."; return; }
     locating = true;
     previewStatus = "Locating you…";
-    navigator.geolocation.getCurrentPosition(pos => {
+    navigator.geolocation.getCurrentPosition((pos) => {
       locating = false;
       previewFix = { coordinates: [pos.coords.latitude, pos.coords.longitude], at: pos.timestamp };
       previewStatus = "";
       records.render();
-    }, error => {
+    }, (error) => {
       locating = false;
       previewFix = null;
-      previewStatus = error.code === 1 ? "Allow location to see your position." : "Waiting for a GPS signal…";
+      previewStatus = error.code === 1 ? "Allow location to see where you are." : "Waiting for a GPS signal…";
       records.render();
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
   }
-  const records = workoutClient({
-    onChange: renderRecorded,
-    onError: showError,
-  });
-  function elapsed(w) {
-    return w
-      ? Math.floor(
-          (w.elapsedMs +
-            (w.status === "active" ? Math.max(0, Date.now() - w.changed) : 0)) /
-            1000,
-        )
-      : 0;
+
+  function openMap() {
+    if (!mapView.open) mapView.showModal();
+    previewLocation();
+    if (records.data) records.render();
   }
-  function clock(s) {
-    return (
-      String(Math.floor(s / 60)).padStart(2, "0") +
-      ":" +
-      String(s % 60).padStart(2, "0")
-    );
+  $("close-map").onclick = () => mapView.close();
+  $("open-map").onclick = planRoute;
+  $("live-map").onclick = openMap;
+
+  function speedReading(w, sensor) {
+    const fix = sensor.lastFix;
+    const recorded = w?.speed?.at(-1);
+    const speed = fix?.speed != null && fix.at >= (recorded?.[0] || 0) ? [fix.at, fix.speed] : recorded;
+    const fresh = speed && w?.status === "active" && Date.now() - speed[0] < 15000;
+    return fresh ? speed[1] : null;
   }
-  const library = $("scene-library");
-  const plainScene = "plain";
+
+  function trackPoints(w, sensor) {
+    const points = w ? [...w.track] : [];
+    const fix = sensor.lastFix;
+    if (w && w.status !== "finished" && fix && (points.at(-1)?.[0] !== fix.lat || points.at(-1)?.[1] !== fix.lon)) points.push([fix.lat, fix.lon]);
+    return points;
+  }
+
+  // The map is an inline card in the thread that opens the full-screen map.
+  function renderRunCard(w, sensor) {
+    const recap = w?.status === "finished" && w.changed >= chatStartedAt;
+    if (!w || (w.status === "finished" && !recap)) return;
+    let card = runCards.get(w.id);
+    if (!card) {
+      const root = document.createElement("div");
+      root.className = "card run-card";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.classList.add("route-mini");
+      svg.setAttribute("viewBox", "0 0 350 120");
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS(svg.namespaceURI, "path");
+      svg.append(path);
+      const head = document.createElement("div");
+      head.className = "card-head";
+      const title = document.createElement("p");
+      title.className = "card-title";
+      head.append(title);
+      const meta = document.createElement("p");
+      meta.className = "card-meta";
+      const foot = document.createElement("div");
+      foot.className = "card-foot";
+      const source = document.createElement("span");
+      source.textContent = "Recorded route";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "card-action quiet";
+      open.textContent = "Open map";
+      open.onclick = openMap;
+      foot.append(source, open);
+      root.append(svg, head, meta, foot);
+      hideGreeting();
+      thread.append(root);
+      scrollThread(true);
+      card = { root, svg, path, title, meta };
+      runCards.set(w.id, card);
+    }
+    const ride = w.sport === "ride";
+    const status = w.status === "finished" ? "" : w.status === "paused" ? " · paused" : " · recording";
+    card.title.textContent = (ride ? "Ride" : "Run") + status;
+    const parts = [];
+    if (w.track.length && w.distanceM > 0) parts.push(km(w.distanceM) + " km");
+    parts.push(clock(elapsedSeconds(w)));
+    card.meta.textContent = parts.join(" · ");
+    const points = trackPoints(w, sensor);
+    card.svg.toggleAttribute("hidden", points.length < 2); // SVG elements have no .hidden property
+    if (points.length >= 2) {
+      const lats = points.map((p) => p[0]);
+      const lons = points.map((p) => p[1]);
+      const cos = Math.cos((lats[0] * Math.PI) / 180);
+      const minX = Math.min(...lons) * cos, maxX = Math.max(...lons) * cos;
+      const minY = Math.min(...lats), maxY = Math.max(...lats);
+      const span = Math.max(maxX - minX, (maxY - minY) * (330 / 100), 1e-5);
+      const scale = 330 / span;
+      const offX = 175 - ((minX + maxX) / 2) * scale;
+      const offY = 60 + ((minY + maxY) / 2) * scale;
+      const d = points.map(([lat, lon], i) => (i ? "L" : "M") + (lon * cos * scale + offX).toFixed(1) + " " + (offY - lat * scale).toFixed(1)).join(" ");
+      card.path.setAttribute("d", d);
+    }
+  }
+
+  function renderWorkoutScene(w) {
+    const data = records.data;
+    const recap = data?.workout?.status === "finished" && data.workout.changed >= chatStartedAt ? data.workout : null;
+    const shown = w || recap;
+    const scene = shown?.scene
+      || data?.sceneCatalog?.find((item) => item.id === data.nextScene)
+      || data?.sceneCatalog?.find((item) => item.id !== plainScene);
+    const chart = data?.planChart || latestPlanChart;
+    const seconds = elapsedSeconds(shown);
+    const cursors = thread.querySelectorAll("[data-plan-duration]");
+    cursors.forEach((cursor, i) => {
+      const latest = i === cursors.length - 1;
+      const left = Number(cursor.dataset.plotLeft) || 8;
+      const right = Number(cursor.dataset.plotRight) || 312;
+      const x = left + (right - left) * Math.min(1, seconds / Number(cursor.dataset.planDuration));
+      cursor.setAttribute("transform", "translate(" + x.toFixed(2) + " 0)");
+      cursor.setAttribute("visibility", latest && shown ? "visible" : "hidden");
+    });
+    const plain = scene?.id === plainScene || (!w && data?.nextScene === plainScene);
+    const phase = updateWorld(plain || !w ? null : scene?.id, chart, seconds, w?.status === "active", Boolean(w), clock);
+    $("workout-scene").hidden = phase === null;
+    $("live-phase").textContent = phase || "";
+    if (phase === null) return;
+    if ($("scene-title").textContent !== scene.title) $("scene-title").textContent = scene.title;
+    const status = w?.status === "paused" ? "Paused · " + phase : phase;
+    if ($("scene-phase").textContent !== status) $("scene-phase").textContent = status;
+  }
+
+  function renderLiveFigure() {
+    const c = currentCoach();
+    const src = reactionPose ? poseFor(c, reactionPose) : poseFor(c, "live");
+    if ($("live-figure").getAttribute("src") !== src) $("live-figure").src = src;
+    const finishSrc = poseFor(c, "celebrate");
+    if ($("finish-figure").getAttribute("src") !== finishSrc) $("finish-figure").src = finishSrc;
+    // While the coach talks his talk clip loops; a reaction plays its own clip once.
+    const liveGround = $("live-figure").parentElement;
+    if (liveGround.dataset.lock) {
+      // a scripted reaction is playing
+    } else if (app.dataset.mode === "live") {
+      const talk = speaking() && clipFor(c, "talk");
+      const listen = !talk && (voiceState === "listen" || voiceState === "reply") && clipFor(c, "listen");
+      const reaction = !talk && !listen && reactionPose && clipFor(c, reactionPose);
+      if (talk) playClip(liveGround, talk, { loop: true });
+      else if (listen) playClip(liveGround, listen, { loop: true });
+      else if (reaction) { if (liveGround.dataset.clip !== reaction) playClip(liveGround, reaction); }
+      else if (liveGround.dataset.clip && !reactionPose) stopClip(liveGround);
+    } else if (liveGround.dataset.clip) {
+      stopClip(liveGround);
+    }
+  }
+
+  // Chat in voice mode: the coach's figure listens and talks above the voice bar.
+  function renderVoiceFigure() {
+    const ground = $("voice-coach");
+    const c = currentCoach();
+    const show = voiceState !== "off" && app.dataset.mode === "chat" && app.dataset.home !== "on";
+    app.toggleAttribute("data-voice-figure", show);
+    const img = $("voice-figure");
+    const src = cutoutFor(c);
+    if (img.getAttribute("src") !== src) img.src = src;
+    if (!show) { if (ground.dataset.clip) stopClip(ground); return; }
+    if (ground.dataset.lock) return; // a scripted reaction is playing
+    const clip = speaking() ? clipFor(c, "talk") : clipFor(c, "listen");
+    if (clip) playClip(ground, clip, { loop: true });
+    else if (ground.dataset.clip) stopClip(ground);
+  }
+
+  // Reactions replace the figure in place for a moment; they never add a second figure.
+  function playReaction(name) {
+    if (!["celebrate", "callout", "cheer", "welcome"].includes(name) || prefersReducedMotion()) return;
+    reactionPose = name;
+    renderLiveFigure();
+    clearTimeout(reactionTimer);
+    reactionTimer = setTimeout(clearReaction, 4000);
+  }
+  function clearReaction() {
+    clearTimeout(reactionTimer);
+    reactionPose = null;
+    renderLiveFigure();
+  }
+
+  function renderLiveCaption() {
+    const caption = $("live-caption");
+    const w = workout;
+    const show = w && lastCoachLine.text && lastCoachLine.at >= (w.started || 0);
+    caption.hidden = !show;
+    if (show && caption.textContent !== lastCoachLine.text) {
+      // The clamp box stacks child elements, so the words live one level deeper.
+      const text = document.createElement("span");
+      const words = document.createElement("span");
+      words.className = "caption-words";
+      if (prefersReducedMotion()) words.textContent = lastCoachLine.text;
+      else setWords(words, lastCoachLine.text, lastCoachLine.wordMs);
+      text.append(words);
+      caption.replaceChildren(text);
+      $("live-heard").classList.add("is-answered");
+    }
+  }
+
+  function renderLiveClock() {
+    if (!workout) return;
+    $("live-elapsed").textContent = clock(elapsedSeconds(workout));
+  }
+
+  function renderLive(w, sensor) {
+    if (!w) return;
+    const ride = w.sport === "ride";
+    const speed = speedReading(w, sensor);
+    renderLiveClock();
+    // No reading yet: a dim placeholder in the numeral's own shape, never a number.
+    const reading = ride ? speed != null : speed != null && speed > 0.3;
+    $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
+    $("live-hero").classList.toggle("is-empty", !reading);
+    $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
+    const delta = Number.isFinite(w.paceDeltaS) && w.paceDeltaS !== 0 && reading ? Math.round(w.paceDeltaS) : null;
+    const deltaText = delta === null ? "" : (delta < 0 ? "−" : "+") + Math.abs(delta) + " s vs yesterday";
+    if ($("live-delta").textContent !== deltaText) $("live-delta").textContent = deltaText;
+    $("live-delta").hidden = !deltaText;
+    $("live-hr-cell").hidden = !liveHr;
+    $("live-hr").textContent = liveHr || "";
+    const hasDistance = w.track.length > 0;
+    $("live-distance-cell").hidden = !hasDistance;
+    $("live-distance").textContent = hasDistance ? km(w.distanceM) : "";
+    const points = trackPoints(w, sensor);
+    const note = w.status === "paused"
+      ? "Paused"
+      : sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see pace and distance." : speed == null ? "Waiting for a current speed reading…" : "");
+    $("live-note").textContent = note;
+    const paused = w.status === "paused";
+    $("pause").setAttribute("aria-label", paused ? "Resume" : "Pause");
+    $("pause").querySelector("use").setAttribute("href", paused ? "#i-play" : "#i-pause");
+    for (const id of ["pause", "finish"]) $(id).disabled = Boolean(sensor.busy);
+    $("finish").setAttribute("aria-label", ride ? "End ride" : "End run");
+    renderLiveCaption();
+    renderLiveFigure();
+  }
+
+  function renderFinish(w) {
+    const ride = w.sport === "ride";
+    $("finish-title").textContent = ride ? "Ride done." : "Run done.";
+    const sub = [];
+    if (w.peakHr) sub.push("Peak " + w.peakHr + " bpm");
+    sub.push(new Intl.DateTimeFormat(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" }).format(new Date(w.started)));
+    const seconds = Math.floor(Number(w.elapsedMs) / 1000);
+    const hasDistance = w.track.length > 0 && w.distanceM > 0;
+    const stats = [];
+    if (hasDistance) stats.push(["Distance", (w.distanceM / 1000).toFixed(Math.round(w.distanceM / 10) % 10 ? 2 : 1), "km"]);
+    stats.push(["Time", clock(seconds), ""]);
+    if (hasDistance && w.distanceM >= 50 && seconds > 0) {
+      if (ride) stats.push(["Avg speed", ((w.distanceM / seconds) * 3.6).toFixed(1), "km/h"]);
+      else stats.push(["Avg pace", pace(Math.round(seconds / (w.distanceM / 1000))), "/km"]);
+    }
+    if (w.avgHr) stats.push(["Avg heart rate", String(w.avgHr), "bpm"]);
+    else if (w.peakHr) stats.push(["Peak heart rate", String(w.peakHr), "bpm"]);
+    const key = JSON.stringify(stats);
+    if ($("finish-stats").dataset.key !== key) {
+    $("finish-stats").dataset.key = key;
+    $("finish-stats").replaceChildren(...stats.map(([label, value, unit], i) => {
+      const cell = document.createElement("div");
+      cell.style.setProperty("--i", String(i));
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      if (unit) {
+        const small = document.createElement("small");
+        small.textContent = unit;
+        dd.append(small);
+      }
+      cell.append(dt, dd);
+      return cell;
+    }));
+    if (app.dataset.mode === "finish") countUpStats();
+    }
+    // The coach's closing line is the sub-line; without one, peak and day.
+    const line = lastCoachLine.at >= w.changed ? lastCoachLine.text : "";
+    const subText = line || sub.join(" · ");
+    if ($("finish-sub").textContent !== subText) {
+      if (line && !prefersReducedMotion()) setWords($("finish-sub"), line, lastCoachLine.wordMs);
+      else $("finish-sub").textContent = subText;
+    }
+    $("finish-line").hidden = true;
+  }
+
+  // Finish numbers count up from zero in their own format (3.20, 17:40, 176).
+  function countUpStats() {
+    if (prefersReducedMotion()) return;
+    const cells = [...$("finish-stats").querySelectorAll("dd")].map((dd) => {
+      const node = dd.firstChild;
+      const final = node?.nodeType === 3 ? node.nodeValue : "";
+      const clockMatch = /^(\d+):(\d{2})$/.exec(final);
+      const num = clockMatch ? Number(clockMatch[1]) * 60 + Number(clockMatch[2]) : Number(final);
+      const decimals = clockMatch ? 0 : (final.split(".")[1] || "").length;
+      return Number.isFinite(num) && final ? { node, final, num, clock: Boolean(clockMatch), decimals } : null;
+    }).filter(Boolean);
+    const started = performance.now();
+    const duration = 900;
+    const step = (now) => {
+      const t = Math.min(1, (now - started) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      for (const c of cells) {
+        if (t >= 1) { c.node.nodeValue = c.final; continue; }
+        const v = c.num * eased;
+        c.node.nodeValue = c.clock ? Math.floor(v / 60) + ":" + String(Math.floor(v % 60)).padStart(2, "0") : v.toFixed(c.decimals);
+      }
+      if (t < 1) requestAnimationFrame(step);
+    };
+    for (const c of cells) c.node.nodeValue = c.clock ? "0:00" : (0).toFixed(c.decimals);
+    requestAnimationFrame(step);
+  }
+
+  function launchConfetti() {
+    const hero = document.querySelector(".finish-hero");
+    hero.querySelector(".confetti")?.remove();
+    if (prefersReducedMotion()) return;
+    const layer = document.createElement("div");
+    layer.className = "confetti";
+    layer.setAttribute("aria-hidden", "true");
+    const colors = ["#ff5a1f", "#ff9a3d", "#ffffff", "#ffd2bd", "#ff5a1f"];
+    // A fixed pattern (no randomness): the burst looks the same every time.
+    for (let i = 0; i < 44; i++) {
+      const piece = document.createElement("i");
+      const a = (i * 0.618034) % 1, b = (i * 0.754877) % 1, c = (i * 0.569840) % 1;
+      piece.style.setProperty("--x", (4 + a * 92).toFixed(1) + "%");
+      piece.style.setProperty("--c", colors[i % colors.length]);
+      piece.style.setProperty("--d", (b * 0.5).toFixed(2) + "s");
+      piece.style.setProperty("--t", (2.1 + c * 1.2).toFixed(2) + "s");
+      piece.style.setProperty("--dx", ((b - 0.5) * 120).toFixed(0) + "px");
+      piece.style.setProperty("--fall", (320 + c * 200).toFixed(0) + "px");
+      piece.style.setProperty("--r", ((a - 0.5) * 1400).toFixed(0) + "deg");
+      layer.append(piece);
+    }
+    hero.prepend(layer);
+  }
+
+  function setMode(next) {
+    if (app.dataset.mode === next) return;
+    app.dataset.mode = next;
+    $("view-chat").hidden = next !== "chat";
+    $("view-live").hidden = next !== "live";
+    $("view-finish").hidden = next !== "finish";
+    document.querySelector('meta[name="theme-color"]').content = next === "chat" ? "#FFFFFF" : "#000000";
+    if (next === "finish") {
+      playReaction("celebrate");
+      launchConfetti();
+      countUpStats();
+      playClip($("finish-figure").parentElement, clipFor(currentCoach(), "celebrate"));
+    } else {
+      stopClip($("finish-figure").parentElement);
+    }
+    renderLiveFigure();
+    renderVoiceFigure();
+    if (next === "chat") scrollThread(true);
+  }
+
+  function syncMode() {
+    const data = records.data;
+    const w = data?.workout;
+    if (finishPending && w?.id === finishPending && w.status === "finished") {
+      renderFinish(w);
+      setMode("finish");
+    } else if (workout && liveDismissed !== workout.id) {
+      setMode("live");
+    } else {
+      setMode("chat");
+    }
+    const banner = Boolean(workout) && liveDismissed === workout.id;
+    $("workout-banner").hidden = !banner;
+    if (banner) {
+      const ride = workout.sport === "ride";
+      $("workout-banner-text").textContent = (ride ? "Ride" : "Run") + (workout.status === "paused" ? " paused" : " · " + clock(elapsedSeconds(workout)));
+    }
+  }
+
+  $("live-collapse").onclick = () => {
+    liveDismissed = workout?.id || null;
+    syncMode();
+  };
+  $("workout-banner").onclick = () => {
+    liveDismissed = null;
+    syncMode();
+  };
+  $("finish-done").onclick = () => {
+    finishPending = null;
+    clearReaction();
+    syncMode();
+  };
+  $("live-voice").onclick = toggleVoice;
+  $("live-mute").onclick = () => setMuted(!muted);
+  $("pause").onclick = () => records.action(workout?.status === "paused" ? "resume" : "pause");
+
+  let endConfirmTimer = null;
+  $("finish").onclick = async () => {
+    const button = $("finish");
+    if (!button.classList.contains("is-confirm")) {
+      button.classList.add("is-confirm");
+      button.textContent = "Tap to end";
+      clearTimeout(endConfirmTimer);
+      endConfirmTimer = setTimeout(resetEnd, 3000);
+      return;
+    }
+    resetEnd();
+    const id = workout?.id;
+    if (!id) return;
+    await records.action("finish");
+    const w = records.data?.workout;
+    if (w?.id === id && w.status === "finished") {
+      finishPending = id;
+      syncMode();
+    }
+  };
+  function resetEnd() {
+    clearTimeout(endConfirmTimer);
+    $("finish").classList.remove("is-confirm");
+    $("finish").textContent = "End";
+  }
+
+  // Scene library
   let libraryWorkoutId = null;
   async function openSceneLibrary() {
     showError("");
@@ -1614,7 +1806,7 @@
       libraryWorkoutId = workout?.id || null;
       const selected = workout?.scene?.id || nextScene;
       $("library-context").textContent = workout ? "Choose a visual for this workout." : "Choose a visual for your next workout.";
-      const cards = sceneCatalog.map(scene => {
+      const cards = sceneCatalog.map((scene) => {
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.scene = scene.id;
@@ -1633,271 +1825,252 @@
         return button;
       });
       $("scene-options").replaceChildren(...cards);
+      profileSheet.close();
       library.showModal();
-    } catch (error) { showError(error.message || "Couldn’t open the visual library."); }
-  }
-  async function chooseLibraryScene(id) {
-    if (library.dataset.busy) return;
-    library.dataset.busy = "true";
-    try {
-      await records.selectScene(id, libraryWorkoutId);
-      library.close();
-    } catch (error) { $("library-context").textContent = error.message; }
-    finally { delete library.dataset.busy; }
+    } catch (error) {
+      $("sources-note").textContent = error.message;
+    }
   }
   $("profile-scenes").onclick = openSceneLibrary;
-  $("scene-options").onclick = event => {
+  $("close-library").onclick = () => library.close();
+  $("scene-options").onclick = async (event) => {
     const card = event.target.closest("button[data-scene]");
-    if (card) chooseLibraryScene(card.dataset.scene);
-  };
-  const updateWorld = createWorkoutWorlds($("scene-world"), mountSafeSvg);
-  function renderWorkoutScene(w) {
-    const figure = $("workout-scene");
-    const data = records.data;
-    const recap = data?.workout?.status === "finished" && data.workout.changed >= chatStartedAt ? data.workout : null;
-    const displayedWorkout = w || recap;
-    const scene = displayedWorkout?.scene
-      || data?.sceneCatalog?.find(item => item.id === data.nextScene)
-      || data?.sceneCatalog?.find(item => item.id !== plainScene);
-    const chart = data?.planChart || pinnedChart;
-    const seconds = elapsed(displayedWorkout);
-    const cursor = $("critical-graph").querySelector("[data-plan-duration]");
-    if (cursor) {
-      const x = 8 + 304 * Math.min(1, seconds / Number(cursor.dataset.planDuration));
-      cursor.setAttribute("transform", "translate(" + x.toFixed(2) + " 0)");
-      cursor.setAttribute("visibility", displayedWorkout ? "visible" : "hidden");
+    if (!card || library.dataset.busy) return;
+    library.dataset.busy = "true";
+    try {
+      await records.selectScene(card.dataset.scene, libraryWorkoutId);
+      library.close();
+    } catch (error) {
+      $("library-context").textContent = error.message;
+    } finally {
+      delete library.dataset.busy;
     }
-    const plain = scene?.id === plainScene || (!w && data?.nextScene === plainScene);
-    const phase = updateWorld(plain ? null : scene?.id, chart, seconds, w?.status === "active", Boolean(w), clock);
-    figure.hidden = phase === null;
-    if (phase === null) return;
-    if ($("scene-title").textContent !== scene.title) $("scene-title").textContent = scene.title;
-    const status = recap ? "Finished" : w?.status === "paused" ? "Paused · " + phase : phase;
-    if ($("scene-phase").textContent !== status) $("scene-phase").textContent = status;
-  }
+  };
 
-  const workoutDate = new Intl.DateTimeFormat(undefined, {dateStyle: "medium"});
-  let renderedWorkoutHistory;
+  // Workout history in the profile sheet. Timestamps may be epoch ms or ISO.
+  const workoutDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+  let renderedHistory;
   function renderWorkoutHistory(entries = []) {
-    if (entries === renderedWorkoutHistory) return;
-    renderedWorkoutHistory = entries;
-    const rows = entries.map(entry => {
+    if (entries === renderedHistory) return;
+    renderedHistory = entries;
+    const rows = entries.map((entry) => {
       const row = document.createElement("li");
-      const header = document.createElement("div");
-      header.className = "workout-history-name";
+      const left = document.createElement("div");
       const title = document.createElement("strong");
       title.textContent = entry.sport === "ride" ? "Ride" : "Run";
       const date = document.createElement("time");
-      const started = new Date(entry.started);
-      date.dateTime = started.toISOString();
-      date.textContent = workoutDate.format(started);
-      header.append(title, date);
-      const details = document.createElement("span");
-      details.className = "workout-history-meta";
-      const duration = clock(entry.elapsedSeconds);
-      details.textContent = entry.distanceM == null
-        ? duration
-        : (entry.distanceM / 1000).toFixed(2) + " km · " + duration;
-      row.append(header, details);
+      const started = new Date(typeof entry.started === "string" && /^\d+$/.test(entry.started) ? Number(entry.started) : entry.started);
+      if (!Number.isNaN(started.getTime())) {
+        date.dateTime = started.toISOString();
+        date.textContent = workoutDate.format(started);
+      }
+      left.append(title, date);
+      const meta = document.createElement("span");
+      meta.className = "history-meta tabular";
+      const parts = [];
+      if (entry.distanceM) parts.push(km(entry.distanceM) + " km");
+      if (Number.isFinite(entry.elapsedSeconds)) parts.push(clock(entry.elapsedSeconds));
+      if (entry.avgHr) parts.push(entry.avgHr + " bpm");
+      meta.textContent = parts.join(" · ");
+      row.append(left, meta);
       return row;
     });
     $("workout-history-list").replaceChildren(...rows);
+    $("workout-history-list").hidden = !rows.length;
     $("workout-history-empty").textContent = "Your finished workouts will appear here.";
     $("workout-history-empty").hidden = rows.length > 0;
   }
 
+  // Connect → connecting → ✓ live reading. The trail is rebuilt only when its
+  // state changes, so the check and the heartbeat don't restart on every update.
+  function sourceTrail(el, state, bpm) {
+    const key = state + ":" + (bpm || "");
+    if (el.dataset.key === key) return;
+    const was = el.dataset.key || "";
+    el.dataset.key = key;
+    el.className = "row-trail tabular source-status" + ({ connect: " is-action", connected: " is-connected", live: " is-live" }[state] || "");
+    const check = () => {
+      const dot = document.createElement("span");
+      dot.className = "check-dot";
+      dot.append(symbolIcon("i-check"));
+      return dot;
+    };
+    if (state === "connecting") {
+      const spin = document.createElement("i");
+      spin.className = "spinner";
+      el.replaceChildren(spin, document.createTextNode("Connecting…"));
+    } else if (state === "live") {
+      const heart = symbolIcon("i-heart");
+      heart.classList.add("heart");
+      heart.style.setProperty("--beat", (60 / bpm).toFixed(3) + "s");
+      const value = document.createElement("span");
+      value.className = "bpm";
+      value.textContent = bpm + " bpm";
+      el.replaceChildren(heart, value);
+      if (!was.startsWith("live")) el.closest(".row")?.classList.add("is-flash");
+    } else if (state === "connected") {
+      el.replaceChildren(check(), document.createTextNode("Connected"));
+    } else {
+      el.textContent = state === "phone" ? "On iPhone" : "Connect";
+    }
+  }
+
+  function renderSources(sensor) {
+    const connected = sensor.monitorConnected;
+    const connecting = !connected && hasSensors && /searching|connecting/i.test(sensor.deviceStatus || "");
+    const state = !hasSensors ? "phone" : connected ? (liveHr ? "live" : "connected") : connecting ? "connecting" : "connect";
+    const name = typeof sensor.deviceName === "string" && sensor.deviceName.trim() ? sensor.deviceName.trim().slice(0, 40) : "Heart-rate monitor";
+    for (const id of ["profile-monitor-name", "onboarding-monitor-name"]) $(id).textContent = name;
+    for (const id of ["profile-watch-status", "onboarding-monitor-status"]) sourceTrail($(id), state, liveHr);
+    $("profile-monitor").disabled = Boolean(connected);
+    $("onboarding-monitor").disabled = Boolean(connected);
+    if (connected && /Searching/.test($("sources-note").textContent)) $("sources-note").textContent = "";
+    else if (!connected && sensor.deviceStatus && hasSensors && profileSheet.open) $("sources-note").textContent = sensor.deviceStatus;
+  }
+
+  function maybeSpeedCue(w) {
+    if (!proactive || w?.status !== "active" || muted || sending || voiceState !== "off" || player.isSpeaking() || Date.now() - lastCueAt < 120000) return;
+    const recent = w.speed.filter(([t, v]) => Date.now() - t < 65000 && v > 0.5);
+    const mid = recent.length ? recent[0][0] + 30000 : 0;
+    const before = recent.filter(([t]) => t < mid);
+    const after = recent.filter(([t]) => t >= mid);
+    if (before.length < 4 || after.length < 4 || recent.at(-1)[0] - recent[0][0] <= 50000) return;
+    const avg = (arr) => arr.reduce((s, p) => s + p[1], 0) / arr.length;
+    const change = (avg(after) / avg(before) - 1) * 100;
+    if (Math.abs(change) < 20 || !after.every((p) => (change > 0 ? p[1] > avg(before) * 1.1 : p[1] < avg(before) * 0.9))) return;
+    lastCueAt = Date.now();
+    const text = "Your speed " + (change > 0 ? "went up" : "dropped") + " about " + Math.round(Math.abs(change)) + " percent over the last minute.";
+    // The cue is its own line; it never replaces the coach's last real reply.
+    appendCoachLine(text, { cue: true });
+    player.speak({ text, coach: currentCoach().id, voiceId: currentCoach().voiceId, style: currentCoach().voiceStyle });
+  }
+
+  function restoreTurns(data) {
+    if (restored) return;
+    restored = true;
+    const coachId = preferredCoach || currentCoach().id;
+    quietHome = true; // restored history replaces home without the exit animation
+    for (const t of data.turns || []) {
+      const answer = t.answer || {};
+      if (answer.coachId && answer.coachId !== coachId) continue;
+      if (t.at != null) {
+        const at = typeof t.at === "number" ? t.at : Date.parse(t.at);
+        if (Number.isFinite(at) && at < chatStartedAt) continue;
+      }
+      if (answer.turnId && displayedTurns.has(answer.turnId)) continue;
+      if (answer.turnId) displayedTurns.add(answer.turnId);
+      appendUser(t.message);
+      appendCoachTurn(answer, true);
+    }
+    quietHome = false;
+    scrollThread(true);
+  }
+
   function renderRecorded(data, sensor) {
     if (!data) return;
+    lastSensor = sensor;
     window.davidGradiumReady = data.gradium;
     const w = data.workout;
+    if (w && lastSeenWorkout?.id === w.id && lastSeenWorkout.status !== "finished" && w.status === "finished") finishPending = w.id;
+    lastSeenWorkout = w ? { id: w.id, status: w.status } : null;
     workout = w && w.status !== "finished" ? w : null;
+    if (!latestPlanChart && data.planChart) latestPlanChart = data.planChart;
+    restoreTurns(data);
     renderWorkoutHistory(data.workoutHistory);
-    renderWorkoutScene(workout);
-    const scene = workout?.scene;
-    $("track-map").dataset.scene = scene?.id === plainScene ? "" : scene?.id || "";
-    $("scene-pin-mark").textContent = { kebab:"🥙", club:"🪩" }[scene?.id] || "";
-    $("profile-scene-name").textContent = scene?.title || data.sceneCatalog?.find(item => item.id === data.nextScene)?.title || "Assigned at start";
+
     const hr = sensor.native ? sensor.latestHr : workout?.status === "active" && w.latestHr;
     liveHr = hr && Date.now() - hr.at < 15000 ? hr.value : null;
-    const connected = sensor.monitorConnected;
-    if (connected && !hrTrigger.classList.contains("is-connected")) {
-      const restoreFocus = hrPopover.contains(document.activeElement);
-      setMonitorMenu(false);
-      if (restoreFocus) hrTrigger.focus();
-    }
-    hrTrigger.classList.toggle("is-connected", connected);
-    const monitorStatus = connected
-      ? (liveHr ? "Connected · " + liveHr + " bpm" : "Connected · waiting for a reading")
-      : sensor.deviceStatus || "Disconnected";
-    hrTrigger.setAttribute("aria-label", "Heart rate monitor, " + monitorStatus.replace(" bpm", " beats per minute"));
-    $("bpm").textContent = liveHr ?? "—";
-    $("sensor-status").textContent = hasSensors ? monitorStatus : sensorBuildHint;
-    $("pair-hr").hidden = !hasSensors || connected;
-    const monitorRow = $("profile-monitor");
-    monitorRow.disabled = connected;
-    const profileStatus = $("profile-watch-status");
-    profileStatus.classList.toggle("conn-live", connected);
-    profileStatus.textContent = connected ? (liveHr ? liveHr + " bpm" : "Connected") : "Connect ›";
-    plannedRoute = sensor.route;
-    const ride = workout?.sport === "ride";
-    const sportName = ride ? "ride" : "run";
-    const paused = workout?.status === "paused";
-    $("map-title").textContent = workout ? (ride ? "Your ride" : "Your run") : "Ready to " + sportName;
-    $("run-state").hidden = !workout;
-    $("run-state").textContent = paused ? "Paused" : "Recording";
+    if (liveHr && $("hr-chip").hidden) $("hr-chip").classList.add("is-new");
+    $("hr-chip").hidden = !liveHr;
+    $("bpm").textContent = liveHr || "";
+    if (liveHr) $("hr-chip").style.setProperty("--beat", (60 / liveHr).toFixed(3) + "s");
+    renderSources(sensor);
+
+    plannedRoute = sensor.route || [];
+    renderRunCard(w, sensor);
+    renderLive(workout, sensor);
+    renderWorkoutScene(workout);
+    for (const button of thread.querySelectorAll(".plan-start")) button.hidden = Boolean(workout);
+    const sceneName = workout?.scene?.title || data.sceneCatalog?.find((item) => item.id === data.nextScene)?.title || "";
+    $("profile-scene-name").textContent = sceneName;
+
+    // Full-screen map
+    const ride = (workout || w)?.sport === "ride";
+    $("map-title").textContent = workout ? (ride ? "Your ride" : "Your run") : "Where you are";
     $("open-map").hidden = !sensor.native;
     $("open-map").textContent = plannedRoute.length ? "Edit route" : "Plan a route";
-    $("map-plan-minutes").hidden = !data.plan;
-    $("map-start").textContent = "Start " + sportName;
-    $("map-start").hidden = Boolean(workout);
-    $("pause").hidden = !workout;
-    $("finish").hidden = !workout;
-    document.querySelector(".map-metrics").hidden = !workout;
-    for (const btn of ["map-start", "pause", "finish"]) $(btn).disabled = sensor.busy;
-    $("pause").textContent = (paused ? "Resume " : "Pause ") + sportName;
-    $("finish").textContent = "Finish " + sportName;
-    $("elapsed").textContent = clock(elapsed(w));
-    $("distance").textContent = w?.track.length
-      ? (w.distanceM / 1000).toFixed(2) + " km"
-      : "— km";
-    const fix = sensor.lastFix;
-    const recordedSpeed = w?.speed.at(-1);
-    const speed = fix?.speed != null && fix.at >= (recordedSpeed?.[0] || 0) ? [fix.at, fix.speed] : recordedSpeed;
-    const fresh = speed && w?.status === "active" && Date.now() - speed[0] < 15000;
-    const kmh = fresh ? (speed[1] * 3.6).toFixed(1) : null;
-    $("pace").textContent = ride ? kmh ?? "—" : fresh && speed[1] > 0.3 ? clock(Math.round(1000 / speed[1])) : "—";
-    $("pace-unit").textContent = ride ? "km/h" : "/km";
-    $("session-metrics").hidden = !workout;
-    $("session-pace").textContent = $("pace").textContent;
-    $("session-unit").textContent = $("pace-unit").textContent;
-    $("session-distance").textContent = $("distance").textContent;
-    $("session-elapsed").textContent = $("elapsed").textContent;
-    $("run-speed").hidden = ride || !fresh;
-    $("run-speed").textContent = fresh ? " · " + kmh + " km/h" : "";
-    const points = workout ? [...w.track] : [];
-    if (workout && fix && (points.at(-1)?.[0] !== fix.lat || points.at(-1)?.[1] !== fix.lon)) points.push([fix.lat, fix.lon]);
+    $("track-map").dataset.scene = workout?.scene?.id && workout.scene.id !== plainScene ? workout.scene.id : "";
+    const points = trackPoints(workout, sensor);
     const preview = !workout && previewFix ? previewFix.coordinates : null;
     const gpsMessage = workout?.status === "active"
-      ? sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see your map and speed." : !fresh ? "Waiting for a current speed reading…" : "")
+      ? sensor.gpsStatus || (!points.length ? "Waiting for GPS. Allow location access to see your map." : "")
       : workout ? (points.length || plannedRoute.length ? "" : "No GPS points recorded yet.") : (preview || plannedRoute.length ? "" : previewStatus);
     $("gps-status").textContent = gpsMessage;
-    $("gps-status").hidden = !gpsMessage;
-    if (!$("map").hidden) drawTrack(points, plannedRoute, preview);
-    if (
-      workout?.status === "active" &&
-      !muted &&
-      !sending &&
-      voiceState === "off" &&
-      !player.isSpeaking() &&
-      Date.now() - lastCueAt > 120000
-    ) {
-      const recent = w.speed.filter(
-        ([t, v]) => Date.now() - t < 65000 && v > 0.5,
-      );
-      const mid = recent.length ? recent[0][0] + 30000 : 0;
-      const before = recent.filter(([t]) => t < mid),
-        after = recent.filter(([t]) => t >= mid);
-      if (
-        before.length >= 4 &&
-        after.length >= 4 &&
-        recent.at(-1)[0] - recent[0][0] > 50000
-      ) {
-        const avg = (arr) => arr.reduce((s, p) => s + p[1], 0) / arr.length;
-        const change = (avg(after) / avg(before) - 1) * 100;
-        if (
-          Math.abs(change) >= 20 &&
-          after.every((p) =>
-            change > 0 ? p[1] > avg(before) * 1.1 : p[1] < avg(before) * 0.9,
-          )
-        ) {
-          lastCueAt = Date.now();
-          const reply =
-            "Your speed " +
-            (change > 0 ? "increased" : "decreased") +
-            " about " +
-            Math.round(Math.abs(change)) +
-            " percent over the last minute.";
-          appendCoachTurn({ reply });
-          player.speak({
-            text: reply,
-            coach: currentCoach().id,
-            voiceId: currentCoach().voiceId,
-          });
-        }
-      }
-    }
-    if (data.plan) {
-      minutes = data.plan.minutes;
-      updatePlanCopy();
-    }
-    if (!restored) {
-      restored = true;
-      const restorePlanChart = !sessionHasPlanUpdate;
-      for (const t of data.turns) {
-        if (!workout || t.workout_id !== workout.id) {
-          addHistory(t.message, "You", true);
-          addHistory(t.answer.reply, t.answer.coachName || "Coach");
-          continue;
-        }
-        if (t.answer.turnId && displayedTurns.has(t.answer.turnId)) continue;
-        if (t.answer.turnId) displayedTurns.add(t.answer.turnId);
-        appendUserBubble(t.message);
-        appendCoachTurn(t.answer, true);
-      }
-      if (restorePlanChart && !$("critical-graph").childElementCount && data.planChart) pinChart(data.planChart);
-    }
-    document.querySelector(".profile-meta").textContent =
-      data.weekly.reduce((sum, d) => sum + d.km, 0).toFixed(1) +
-      " km in 7 days";
-    if (w?.status === "finished" && lastFinished !== w.id) {
-      lastFinished = w.id;
-      $("summary").textContent =
-        (w.sport === "ride" ? "Ride" : "Run") +
-        " recap · " +
-        clock(elapsed(w)) +
-        (w.track.length
-          ? " · " + (w.distanceM / 1000).toFixed(2) + " km"
-          : "") +
-        (w.avgHr ? " · " + w.avgHr + " bpm average" : "");
-      $("summary").hidden = w.changed < chatStartedAt;
-    } else if (workout) $("summary").hidden = true;
-    updateStarters();
+    if (mapView.open) drawTrack(points, plannedRoute, preview);
+
+    maybeSpeedCue(workout);
+    $("home-start").hidden = Boolean(workout);
+    if (app.dataset.home !== "off") renderHomeSub();
+    const week =(data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    $("profile-week").textContent = week > 0 ? week.toFixed(1) + " km this week" : "No workouts this week";
+    syncMode();
+    syncControls();
   }
-  const drawTrack = createTrackMap($("track-map"), $("street-tiles"), $("track-path"), $("gps-dot"));
-  window.addEventListener("resize", () => records.render());
-  $("map-start").onclick = () => records.action("start", "run");
-  $("pause").onclick = () =>
-    records.action(workout?.status === "paused" ? "resume" : "pause");
-  $("finish").onclick = async () => {
-    await records.action("finish");
-    if (records.data?.workout?.status !== "finished") return;
-    showTab("chat");
-    playReactionClip(currentCoach().reactions?.celebrate, "celebrate");
-    $("chat").scrollTop = 0;
-  };
-  $("open-map").onclick = () =>
-    records.post("map", {
-      track: workout?.track || [],
-      route: plannedRoute,
-      sport: workout?.sport || "run",
-    });
+
+  window.addEventListener("resize", () => { if (mapView.open) records.render(); });
   setInterval(() => {
-    if (workout) {
-      $("session-elapsed").textContent = $("elapsed").textContent = clock(elapsed(workout));
-      renderWorkoutScene(workout);
-    }
+    if (!workout) return;
+    renderLiveClock();
+    renderWorkoutScene(workout);
+    const card = runCards.get(workout.id);
+    if (card && lastSensor) renderRunCard(workout, lastSensor);
+    if (!$("workout-banner").hidden) syncMode();
   }, 1000);
-  // =========================================================================
-  // INIT
-  // =========================================================================
-  renderRoster();
-  renderVoiceStyles();
-  selectCoach(selectedIndex, { previewReveal: false });
-  updatePlanCopy();
+
+  // ---------------------------------------------------------------- keyboard
+  // iOS keeps the layout viewport when the keyboard opens and shrinks only the
+  // visual one, so fit the full-bleed app to what is visible: the composer stays
+  // above the keyboard and the chrome never scrolls away.
+  const visual = window.visualViewport;
+  const framed = matchMedia("(min-width: 501px) and (min-height: 600px)");
+  if (visual) {
+    const root = document.documentElement.style;
+    const fitKeyboard = () => {
+      const keyboard = !framed.matches && Math.abs(visual.scale - 1) < 0.01 && innerHeight - visual.height > 120;
+      if (keyboard) {
+        root.setProperty("--kb-h", Math.round(visual.height) + "px");
+        root.setProperty("--kb-y", Math.round(visual.offsetTop) + "px");
+      } else {
+        root.removeProperty("--kb-h");
+        root.removeProperty("--kb-y");
+      }
+    };
+    visual.addEventListener("resize", fitKeyboard);
+    visual.addEventListener("scroll", fitKeyboard);
+  }
+
+  // ---------------------------------------------------------------- init
+  // The launch-video recording mode (public/demo.js, inert without ?demo=)
+  // drives these same functions with a script instead of a microphone.
+  window.davidDemo?.attach?.({
+    app, thread, records, player, voiceOptions,
+    appendUser, appendCoachLine, appendToolRow, appendChartCard, showThinking, setWords,
+    setMode, syncMode, renderFinish, applyCoach, chooseCoach, openPicker, closePicker,
+    scrollPickerTo, updatePickerInfo, openCreate, setCreateStep, showReveal, openProfile,
+    playClip, stopClip, clipFor, playReaction, setAmplitude, showHome, countUpStats, renderVoiceFigure, renderLiveFigure,
+    showLiveResult, clearLiveResult,
+    get coaches() { return coaches; },
+    set coaches(list) { coaches = orderCoaches(list); },
+    currentCoach,
+  });
+  applyCoach();
   syncControls();
   loadCoaches();
-  records.refresh().catch((e) => {
-    if (!records.data) $("workout-history-empty").textContent = "Couldn’t load workout history.";
-    showError(e.message);
-  });
+  maybeOnboard();
+  records.refresh().catch((error) => {
+    if (!records.data) $("workout-history-empty").textContent = "Couldn’t load your workouts.";
+    showError(error.message);
+  }).finally(settleHome);
+  // A slow network never leaves the screen blank: home appears after a beat.
+  setTimeout(settleHome, 1200);
 })();

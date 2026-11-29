@@ -1,10 +1,7 @@
-// F13 Espresso Text-to-SVG client (zero dependencies, Node 24 native fetch).
-// Endpoint: OpenAI Chat Completions-compatible F13 Espresso API
-// Base URL: https://ls-espresso-openai-yezmxbhcwq-ew.a.run.app/v1/chat/completions
-// Model: "espresso"
+// F13 Espresso text-to-SVG client and the strict SVG sanitizer shared by every
+// chart. The endpoint is OpenAI Chat Completions compatible (model "espresso").
 
 import { assertSafeHttpsUrl } from "./security.mjs";
-import { interpolateBaselineAtMinute } from "./telemetry.mjs";
 
 const DEFAULT_ESPRESSO_BASE_URL =
   "https://ls-espresso-openai-yezmxbhcwq-ew.a.run.app/v1";
@@ -405,204 +402,16 @@ export function sanitizeSvg(raw) {
 }
 
 /**
- * Build an Espresso-optimized natural-language chart request carrying exact values,
- * units, and labels so Espresso lays out accurate SVG graphics.
+ * Ask the vector service for a sanitized SVG drawn from a prompt that only
+ * carries measured values (or a scene subject). Returns `{svg, source}` where
+ * source is "espresso" on success and "fallback" (with an empty svg) otherwise,
+ * so callers keep their own deterministic chart.
  */
-function buildEspressoPrompt({
-  title,
-  prompt,
-  metric = "hr_comparison",
-  liveSeries = [],
-  baselineSeries = [],
-  weeklyDistanceKm = [],
-  recoveryHistory = [],
-  summaryStats = {},
-}) {
-  if (metric === "weekly_distance" && weeklyDistanceKm.length > 0) {
-    const items = weeklyDistanceKm
-      .map((d) => `${d.day} ${Number(d.km).toFixed(1)}`)
-      .join(", ");
-    return `bar chart of ${title || "Weekly Running Distance"} (km): ${items}`;
-  }
-
-  if (metric === "recovery" && recoveryHistory.length > 0) {
-    const items = recoveryHistory
-      .map((d) => `${d.label} RestingHR ${d.restingHr} HRV ${d.hrvMs}`)
-      .join(", ");
-    return `line chart of ${title || "7-Day Recovery Trend"} (Resting HR bpm and HRV ms): ${items}`;
-  }
-
-  if (metric === "pace_trend" && liveSeries.length > 0) {
-    const pairs = liveSeries
-      .slice(0, 8)
-      .map((p) => {
-        const base = interpolateBaselineAtMinute(p.minute);
-        const todayMin = (p.paceSecPerKm / 60).toFixed(2);
-        const normalMin = (base.paceSecPerKm / 60).toFixed(2);
-        return `${Math.round(p.minute)}m Today ${todayMin} Normal ${normalMin}`;
-      })
-      .join(", ");
-    return `line chart of ${title || "Running Pace (min/km)"} vs minutes comparing Today vs Normal Strava Baseline: ${pairs}`;
-  }
-
-  // Default: hr_comparison (live HR curve vs Strava normal baseline)
-  if (liveSeries.length > 0) {
-    const baselineRef =
-      baselineSeries.length > 0 ? { curve: baselineSeries } : undefined;
-    const pairs = liveSeries
-      .slice(0, 8)
-      .map((p) => {
-        const base = interpolateBaselineAtMinute(p.minute, baselineRef);
-        return `${Math.round(p.minute)}m Today ${Math.round(p.hr)} Normal ${Math.round(base.hr)}`;
-      })
-      .join(", ");
-    return `line chart of ${title || "Heart Rate (bpm)"} vs minutes comparing Today Run vs Normal Strava Baseline: ${pairs}`;
-  }
-
-  if (prompt && typeof prompt === "string" && prompt.trim().length > 8) {
-    return prompt.trim().slice(0, 1200);
-  }
-
-  const cur = summaryStats.currentHr ?? 158;
-  const norm = summaryStats.baselineHrAtMinute ?? 144;
-  return `bar chart of Heart Rate (bpm): Today ${cur}, Normal Baseline ${norm}`;
-}
-
-/**
- * Deterministic fallback SVG rendered ONLY when the remote F13 Espresso API fails.
- */
-function buildFallbackSvg({
-  title = "Heart Rate vs Normal",
-  metric = "hr_comparison",
-  liveSeries = [],
-  baselineSeries = [],
-  weeklyDistanceKm = [],
-  summaryStats = {},
-}) {
-  const W = 600;
-  const H = 340;
-  const padL = 56;
-  const padR = 28;
-  const padT = 58;
-  const padB = 46;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-
-  if (metric === "weekly_distance" && weeklyDistanceKm.length > 0) {
-    const maxKm = Math.max(12, ...weeklyDistanceKm.map((d) => d.km));
-    const slotW = plotW / weeklyDistanceKm.length;
-    const bars = weeklyDistanceKm
-      .map((d, i) => {
-        const h = Math.max(2, (d.km / maxKm) * plotH);
-        const x = padL + i * slotW + slotW * 0.22;
-        const y = padT + plotH - h;
-        const bw = slotW * 0.56;
-        return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="6" fill="${d.km > 0 ? "#EA4B0A" : "#E5DFD5"}"/>
-<text x="${(x + bw / 2).toFixed(1)}" y="${(y - 7).toFixed(1)}" font-size="11" font-weight="600" fill="#222" text-anchor="middle">${d.km > 0 ? d.km.toFixed(1) : "0"}</text>
-<text x="${(x + bw / 2).toFixed(1)}" y="${H - 18}" font-size="11" fill="#6E665C" text-anchor="middle">${escapeXml(d.day)}</text>`;
-      })
-      .join("\n");
-
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif">
-<rect width="${W}" height="${H}" rx="16" fill="#FCFBF7"/>
-<text x="${padL}" y="32" font-size="16" font-weight="600" fill="#1A1918">${escapeXml(title)}</text>
-<text x="${W - padR}" y="32" font-size="12" fill="#6E665C" text-anchor="end">Total ${escapeXml(summaryStats.weeklyTotalKm ?? 36.1)} km</text>
-<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="#E5DFD5" stroke-width="1"/>
-${bars}
-</svg>`;
-  }
-
-  // Line comparison (HR or Pace)
-  const live = liveSeries.length
-    ? liveSeries
-    : [
-        { minute: 0, hr: 98 },
-        { minute: 6, hr: 145 },
-        { minute: 12, hr: 158 },
-      ];
-  const maxMin = Math.max(10, ...live.map((p) => p.minute));
-  const baseRef = baselineSeries.length ? { curve: baselineSeries } : undefined;
-  const basePts = live.map((p) => ({
-    minute: p.minute,
-    hr: interpolateBaselineAtMinute(p.minute, baseRef).hr,
-  }));
-
-  const allHrs = [...live.map((p) => p.hr), ...basePts.map((p) => p.hr)];
-  const minY = Math.floor((Math.min(...allHrs) - 10) / 10) * 10;
-  const maxY = Math.ceil((Math.max(...allHrs) + 10) / 10) * 10;
-
-  const sx = (m) => padL + (m / Math.max(1, maxMin)) * plotW;
-  const sy = (v) => padT + plotH - ((v - minY) / Math.max(1, maxY - minY)) * plotH;
-
-  const livePath = live
-    .map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.minute).toFixed(1)},${sy(p.hr).toFixed(1)}`)
-    .join(" ");
-  const basePath = basePts
-    .map((p, i) => `${i === 0 ? "M" : "L"}${sx(p.minute).toFixed(1)},${sy(p.hr).toFixed(1)}`)
-    .join(" ");
-
-  const lastLive = live[live.length - 1];
-  const lastBase = basePts[basePts.length - 1];
-  const delta = lastLive.hr - lastBase.hr;
-  const deltaStr = `${delta >= 0 ? "+" : ""}${delta} bpm`;
-
-  const gridLines = [0, 0.25, 0.5, 0.75, 1]
-    .map((t) => {
-      const val = Math.round(minY + (maxY - minY) * t);
-      const y = sy(val).toFixed(1);
-      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#EAE4DA" stroke-width="1"/>
-<text x="${padL - 8}" y="${(Number(y) + 4).toFixed(1)}" font-size="11" fill="#7D756B" text-anchor="end">${val}</text>`;
-    })
-    .join("\n");
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" font-family="-apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif">
-<rect width="${W}" height="${H}" rx="16" fill="#FCFBF7"/>
-<text x="${padL}" y="30" font-size="15" font-weight="600" fill="#1A1918">${escapeXml(title)}</text>
-<circle cx="${W - 195}" cy="26" r="4" fill="#EA4B0A"/><text x="${W - 186}" y="30" font-size="11" fill="#1A1918">Today (${lastLive.hr})</text>
-<circle cx="${W - 102}" cy="26" r="4" fill="#8C857B"/><text x="${W - 93}" y="30" font-size="11" fill="#6E665C">Normal (${lastBase.hr})</text>
-${gridLines}
-<path d="${basePath}" fill="none" stroke="#9B9489" stroke-width="2.5" stroke-dasharray="6 4" stroke-linecap="round"/>
-<path d="${livePath}" fill="none" stroke="#EA4B0A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="${sx(lastLive.minute).toFixed(1)}" cy="${sy(lastLive.hr).toFixed(1)}" r="5" fill="#EA4B0A" stroke="#FCFBF7" stroke-width="2"/>
-<text x="${(sx(lastLive.minute) - 8).toFixed(1)}" y="${(sy(lastLive.hr) - 10).toFixed(1)}" font-size="12" font-weight="700" fill="#EA4B0A" text-anchor="end">${escapeXml(deltaStr)}</text>
-<text x="${padL}" y="${H - 16}" font-size="11" fill="#7D756B">0m</text>
-<text x="${W - padR}" y="${H - 16}" font-size="11" fill="#7D756B" text-anchor="end">${Math.round(maxMin)} min</text>
-</svg>`;
-}
-
-/**
- * Generate a sanitized inline SVG visualization via F13 Espresso,
- * falling back to a clean deterministic SVG only on remote API failure.
- */
-export async function generateEspressoSvg({
-  measuredPrompt, referenceImage,
-  question = "",
-  title = "Heart Rate vs Normal",
-  prompt = "",
-  metric = "hr_comparison",
-  liveSeries = [],
-  baselineSeries = [],
-  weeklyDistanceKm = [],
-  recoveryHistory = [],
-  summaryStats = {},
-} = {}) {
-  const startedAt = Date.now();
-  const espressoPrompt = measuredPrompt || buildEspressoPrompt({
-    title,
-    prompt,
-    metric,
-    liveSeries,
-    baselineSeries,
-    weeklyDistanceKm,
-    recoveryHistory,
-    summaryStats,
-  });
-
+export async function generateEspressoSvg({ measuredPrompt, referenceImage } = {}) {
   const apiKey = getEspressoApiKey();
-  if (apiKey) {
+  if (apiKey && typeof measuredPrompt === "string" && measuredPrompt.trim()) {
     try {
-      const endpoint = getEspressoEndpoint();
-      const response = await fetch(endpoint, {
+      const response = await fetch(getEspressoEndpoint(), {
         method: "POST",
         redirect: "error",
         signal: AbortSignal.timeout(25000),
@@ -613,44 +422,19 @@ export async function generateEspressoSvg({
         body: JSON.stringify({
           model: "espresso",
           messages: [{ role: "user", content: referenceImage ? [
-            {type:"text", text:espressoPrompt},
+            {type:"text", text:measuredPrompt},
             {type:"image_url", image_url:{url:"data:image/webp;base64," + referenceImage.toString("base64")}},
-          ] : espressoPrompt }],
+          ] : measuredPrompt }],
         }),
       });
       if (response.ok) {
         const data = await response.json();
-        const rawSvg = data?.choices?.[0]?.message?.content || "";
-        const cleanSvg = sanitizeSvg(rawSvg);
-        if (cleanSvg) {
-          return {
-            title,
-            metric,
-            svg: cleanSvg,
-            source: "espresso",
-            promptUsed: espressoPrompt,
-            latencyMs: Date.now() - startedAt,
-          };
-        }
+        const cleanSvg = sanitizeSvg(data?.choices?.[0]?.message?.content || "");
+        if (cleanSvg) return { svg: cleanSvg, source: "espresso" };
       }
     } catch {
-      // Fall through to deterministic SVG fallback so conversation never breaks
+      // The caller keeps its deterministic chart when the service is down.
     }
   }
-
-  return {
-    title,
-    metric,
-    svg: measuredPrompt ? "" : buildFallbackSvg({
-      title,
-      metric,
-      liveSeries,
-      baselineSeries,
-      weeklyDistanceKm,
-      summaryStats,
-    }),
-    source: "fallback",
-    promptUsed: espressoPrompt,
-    latencyMs: Date.now() - startedAt,
-  };
+  return { svg: "", source: "fallback" };
 }

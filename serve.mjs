@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { fileURLToPath } from "node:url";
 import express from "express";
+import helmet from "helmet";
 import access from "./api/access.js";
 import coaches from "./api/coaches.js";
 import customCoach from "./api/custom-coach.js";
@@ -18,6 +19,11 @@ if (!process.env.DATABASE_URL || !process.env.BETA_CODE_HASHES) {
 const app = express();
 app.disable("x-powered-by");
 app.set("case sensitive routing", true);
+// Helmet supplies the baseline headers (Origin-Agent-Cluster, X-DNS-Prefetch-Control,
+// X-Permitted-Cross-Domain-Policies, ...). applySecurityHeaders below then sets the
+// app's own policy (per-route CSP, HSTS, framing, referrer), overriding Helmet's
+// defaults for any header both set, so local dev and the beta server stay in step.
+app.use(helmet());
 app.use((req, res, next) => {
   const ip = process.env.FLY_APP_NAME ? req.get("fly-client-ip") : undefined;
   delete req.headers["x-forwarded-for"];
@@ -34,7 +40,8 @@ app.all("/api/access",
   access,
 );
 app.all("/api/coaches", coaches);
-app.all(["/api/coaches/custom", "/api/custom-coach"], express.json({ limit: 250_000, inflate: false }), customCoach);
+// A custom coach may carry a reference photo (base64, up to 6 MB of text).
+app.all(["/api/coaches/custom", "/api/custom-coach"], express.json({ limit: 8_000_000, inflate: false }), customCoach);
 app.all("/api/telemetry", telemetry);
 app.all("/api/tts", express.json({ limit: 50_000, inflate: false }), tts);
 app.all("/api/turn", express.json({ limit: 4_100_000, inflate: false }), turn);
