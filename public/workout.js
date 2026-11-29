@@ -1,4 +1,23 @@
 // The phone and browser share one workout API. Sensor samples remain queued until acknowledged.
+
+// Pages should load api.js first. If one does not, load it on first use
+// (the same loader is defined in voice.js; whichever runs first wins).
+window.davidApiReady ||= () => {
+  if (window.davidApi) return Promise.resolve(window.davidApi);
+  window.davidApiLoading ||= new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/api.js";
+    script.onload = () =>
+      window.davidApi ? resolve(window.davidApi) : reject(new Error("David couldn't start. Reload the page."));
+    script.onerror = () => {
+      window.davidApiLoading = null;
+      reject(new Error("You're offline. Check your connection and try again."));
+    };
+    document.head.append(script);
+  });
+  return window.davidApiLoading;
+};
+
 function workoutClient({ onChange, onError }) {
   let data = null,
     watch = null,
@@ -16,24 +35,40 @@ function workoutClient({ onChange, onError }) {
     gpsStatus = "",
     syncing = null;
   const native = window.webkit?.messageHandlers?.sensors;
+  // window.davidApi (public/api.js) parses errors into short messages and
+  // sends signed-out runners back to sign-in.
   const call = async (body) => {
-    const response = await fetch(
-      "/api/workout",
-      body
-        ? {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          }
-        : { cache: "no-store" },
-    );
-    const result = await response.json();
-    if (!response.ok)
-      throw new Error(result.error || "Could not sync workout.");
-    return result;
+    const api = await window.davidApiReady();
+    return api.request("/api/workout", body ? { json: body } : {});
   };
   const key = () => "david-samples:" + owner;
-  const queue = () => JSON.parse(localStorage.getItem(key()) || "[]");
+  const queue = () => {
+    try {
+      const q = JSON.parse(localStorage.getItem(key()) || "[]");
+      return Array.isArray(q) ? q.filter((e) => e && e.p && typeof e.p.id === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const store = (q) => localStorage.setItem(key(), JSON.stringify(q));
+  // The same checks the server applies, so a reading it would refuse is never queued for upload.
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function uploadable(p, now = Date.now()) {
+    if (!p || typeof p !== "object" || !UUID_RE.test(p.id) || !UUID_RE.test(p.segment)) return null;
+    if (!Number.isFinite(p.at) || p.at < 0 || p.at > now + 60_000) return null;
+    const fix = Number.isFinite(p.lat) && Math.abs(p.lat) <= 90 &&
+      Number.isFinite(p.lon) && Math.abs(p.lon) <= 180 &&
+      Number.isFinite(p.accuracy) && p.accuracy >= 0 && p.accuracy <= 65;
+    const hr = Number.isInteger(p.hr) && p.hr >= 25 && p.hr <= 245;
+    if (!fix && !hr) return null;
+    const clean = { ...p };
+    if (!hr) delete clean.hr;
+    return clean;
+  }
+  // Retrying cannot fix these: the batch itself was refused.
+  const refused = (err) =>
+    Number.isInteger(err?.status) && err.status >= 400 && err.status < 500 &&
+    ![401, 408, 429].includes(err.status);
   const notify = () =>
     onChange(data, {
       deviceStatus,
@@ -53,8 +88,8 @@ function workoutClient({ onChange, onError }) {
     if (!owner || !points.length) return;
     const q = queue(),
       ids = new Set(q.map((e) => e.p.id));
-    for (const p of points) if (!ids.has(p.id)) q.push({ id, p });
-    localStorage.setItem(key(), JSON.stringify(q));
+    for (const p of points) if (p && !ids.has(p.id)) q.push({ id, p });
+    store(q);
   }
   function noteFix(p, id) {
     if (id !== data?.workout?.id || !Number.isFinite(p?.lat) || !Number.isFinite(p.lon) || (lastFix && p.at <= lastFix.at)) return;
@@ -75,12 +110,17 @@ function workoutClient({ onChange, onError }) {
         const all = queue(),
           id = all[0].id,
           batch = all.filter((e) => e.id === id).slice(0, 200);
-        await call({ action: "samples", id, points: batch.map((e) => e.p) });
-        const ack = new Set(batch.map((e) => e.p.id));
-        localStorage.setItem(
-          key(),
-          JSON.stringify(queue().filter((e) => !ack.has(e.p.id))),
-        );
+        const points = batch.map((e) => uploadable(e.p)).filter(Boolean);
+        try {
+          if (points.length) await call({ action: "samples", id, points });
+        } catch (err) {
+          // Network, sign-in and server errors keep the batch for the next try.
+          if (!refused(err)) throw err;
+          console.warn("Dropped " + batch.length + " sensor readings the server refused:", err.message);
+        }
+        // Uploaded, invalid or refused: either way this batch is done.
+        const done = new Set(batch.map((e) => e.p.id));
+        store(queue().filter((e) => !done.has(e.p.id)));
       }
     })().finally(() => {
       syncing = null;
