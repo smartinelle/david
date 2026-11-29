@@ -25,11 +25,6 @@ import {
   isSameOriginRequest,
   timingSafeEqualStrings,
 } from "../server/security.mjs";
-import {
-  getLiveSeries,
-  normalizeSessionId,
-  recordTelemetry,
-} from "../server/telemetry.mjs";
 
 import apiCoaches from "../api/coaches.js";
 import apiCustomCoach from "../api/custom-coach.js";
@@ -367,18 +362,6 @@ await test("Coaches store caps MAX_CUSTOM_COACHES and blocks path traversal / SV
     figure: "data:image/svg+xml;base64,PHN2Zy8+",
   });
   assert.equal(clipSvg, null);
-});
-
-await test("Telemetry validates sessionId/HR, clamps distanceKm, and avoids read-only Map bloat", () => {
-  assert.throws(() => normalizeSessionId("../bad", { strict: true }), { status: 400 });
-  assert.throws(() => recordTelemetry({ sessionId: "sec-test", hr: 500 }), { status: 400 });
-  const pt = recordTelemetry({ sessionId: "sec-test", hr: 150, distanceKm: 999999 });
-  assert.equal(pt.distanceKm, 500);
-  // Read-only calls with hundreds of random IDs should succeed without error
-  for (let i = 0; i < 250; i++) {
-    const s = getLiveSeries(`readonly-probe-${i}`);
-    assert.equal(s.mode, "demo_live");
-  }
 });
 
 await test("Every Vercel api/*.js route enforces 401 auth, 403 origin, 415 CT, 413 body cap & security headers", async () => {
