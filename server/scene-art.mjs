@@ -22,7 +22,8 @@ async function load(id) {
   const cached = await getSceneArt(id);
   if (cached) return cached;
   if (!process.env.F13_API_KEY && !process.env.ESPRESSO_API_KEY) return null;
-  const image = await readFile("public/assets/workout-scenes/" + id + ".webp");
+  // Resolved from this file, not the working directory, so any launch path works.
+  const image = await readFile(new URL("../public/assets/workout-scenes/" + id + ".webp", import.meta.url));
   const prompt = "Draw a standalone SVG pictogram of " + subjects[id] + " for a running interval chart. Use the reference colors, one bold silhouette on a transparent square canvas, no backdrop or text. It must read at 20 pixels.";
   let art = await generateEspressoSvg({measuredPrompt:prompt, referenceImage:image});
   if (art.source !== "espresso") art = await generateEspressoSvg({measuredPrompt:prompt});

@@ -8,6 +8,81 @@
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
   };
 
+  // Custom coach figures are generated on a light studio backdrop, not as a
+  // cutout. Lift the figure off it once per image: flood-fill the backdrop from
+  // the border (light, unsaturated pixels), feather the edge, and swap every
+  // <img> showing that portrait to the transparent PNG. No figure in a box.
+  const PORTRAIT_PREFIX = "/api/coaches?portrait=";
+  const matted = new Map(); // portrait url -> Promise<dataURL|null>
+  function matteFigure(src, img) {
+    if (!matted.has(src)) {
+      matted.set(src, new Promise((resolve) => {
+        try {
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h) return resolve(null);
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          const g = canvas.getContext("2d", { willReadFrequently: true });
+          g.drawImage(img, 0, 0);
+          const image = g.getImageData(0, 0, w, h);
+          const d = image.data;
+          // Backdrop brightness from the border, so a grey or white studio both work.
+          let sum = 0, n = 0;
+          for (let x = 0; x < w; x += 8) for (const y of [2, h - 3]) { const i = (y * w + x) * 4; sum += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; }
+          const floor = Math.max(170, sum / n - 26);
+          const isBackdrop = (i) => {
+            const r = d[i], gr = d[i + 1], b = d[i + 2];
+            const max = Math.max(r, gr, b), min = Math.min(r, gr, b);
+            return (r + gr + b) / 3 >= floor && max - min <= 22;
+          };
+          const seen = new Uint8Array(w * h);
+          const stack = [];
+          for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+          for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+          while (stack.length) {
+            const p = stack.pop();
+            if (seen[p]) continue;
+            seen[p] = 1;
+            if (!isBackdrop(p * 4)) { seen[p] = 2; continue; } // figure edge
+            d[p * 4 + 3] = 0;
+            const x = p % w, y = (p / w) | 0;
+            if (x > 0) stack.push(p - 1);
+            if (x < w - 1) stack.push(p + 1);
+            if (y > 0) stack.push(p - w);
+            if (y < h - 1) stack.push(p + w);
+          }
+          // Feather: edge pixels next to removed backdrop get half alpha.
+          for (let p = 0; p < w * h; p++) {
+            if (seen[p] !== 2) continue;
+            const x = p % w;
+            const near = (x > 0 && d[(p - 1) * 4 + 3] === 0) || (x < w - 1 && d[(p + 1) * 4 + 3] === 0) ||
+              (p >= w && d[(p - w) * 4 + 3] === 0) || (p < w * (h - 1) && d[(p + w) * 4 + 3] === 0);
+            if (near) d[p * 4 + 3] = 140;
+          }
+          // Only use the matte if it removed a real backdrop and kept a real figure.
+          let clear = 0;
+          for (let p = 3; p < d.length; p += 4) if (d[p] === 0) clear++;
+          const share = clear / (w * h);
+          if (share < 0.2 || share > 0.92) return resolve(null);
+          g.putImageData(image, 0, 0);
+          resolve(canvas.toDataURL("image/png"));
+        } catch {
+          resolve(null); // Tainted canvas or decode error: keep the original.
+        }
+      }));
+    }
+    return matted.get(src);
+  }
+  document.addEventListener("load", (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const src = img.getAttribute("src") || "";
+    if (!src.startsWith(PORTRAIT_PREFIX)) return;
+    matteFigure(src, img).then((url) => {
+      if (url && img.getAttribute("src") === src) img.src = url;
+    });
+  }, true);
+
   // Roster order for the picker: Nia, David, Gavid, Luca, Mei, then custom coaches.
   const PRESET_ORDER = ["nia", "david", "gavid", "luca", "mei"];
   const PREVIEW_CLIPS = new Set(["david", "nia", "luca", "mei"]);
@@ -215,9 +290,82 @@
     if (force || near) requestAnimationFrame(() => { thread.scrollTop = thread.scrollHeight; });
   }
 
+  // ---------------------------------------------------------------- home
+  // The empty chat is home: the full figure, the greeting, Start a run and the
+  // composer. app[data-home] is pending (first load, invisible), on, leaving, off.
+  let homeTimer = null;
+  let quietHome = false;
+
   function hideGreeting() {
-    greeting.hidden = true;
+    const state = app.dataset.home;
+    if (state === "off" || state === "leaving") return;
+    clearTimeout(homeTimer);
+    if (state !== "on" || quietHome || prefersReducedMotion() || document.hidden) {
+      app.dataset.home = "off";
+      return;
+    }
+    app.dataset.home = "leaving";
+    homeTimer = setTimeout(() => { if (app.dataset.home === "leaving") app.dataset.home = "off"; }, 280);
   }
+
+  function showHome() {
+    clearTimeout(homeTimer);
+    $("home-start").disabled = false;
+    renderHomeSub();
+    app.dataset.home = "on";
+  }
+
+  function settleHome() {
+    if (app.dataset.home === "pending") {
+      if (thread.childElementCount) app.dataset.home = "off";
+      else showHome();
+    }
+  }
+
+  const homeDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+  const homeDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+  function relativeDay(ms) {
+    const then = new Date(ms);
+    if (Number.isNaN(then.getTime())) return "";
+    const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const days = Math.round((startOf(new Date()) - startOf(then)) / 86400000);
+    if (days <= 0) return "today";
+    if (days === 1) return "yesterday";
+    if (days < 7) return homeDay.format(then);
+    return homeDate.format(then);
+  }
+
+  // One quiet line of real history, or nothing at all.
+  function renderHomeSub() {
+    const data = records.data;
+    const sub = $("home-sub");
+    const parts = [];
+    const last = data?.workoutHistory?.[0];
+    if (last) {
+      const day = relativeDay(typeof last.started === "string" && /^\d+$/.test(last.started) ? Number(last.started) : last.started);
+      const what = last.sport === "ride" ? "Last ride" : "Last run";
+      if (day) parts.push(what + " " + day);
+      if (last.distanceM >= 50) parts.push(km(last.distanceM) + " km");
+      else if (last.elapsedSeconds >= 60) parts.push(clock(last.elapsedSeconds));
+    }
+    const week = (data?.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    if (week > 0 && (!last || week - (last.distanceM || 0) / 1000 > 0.05)) parts.push(week.toFixed(1) + " km this week");
+    sub.textContent = parts.join(" · ");
+    sub.hidden = !parts.length;
+  }
+
+  $("home-start").onclick = () => {
+    if (workout || $("home-start").disabled) return;
+    $("home-start").disabled = true;
+    startWorkout("run");
+    // The live view takes over once the workout exists; re-enable if it never does.
+    setTimeout(() => { $("home-start").disabled = false; }, 4000);
+  };
+  $("home-figure").addEventListener("load", (event) => event.target.classList.add("is-loaded"));
+  $("home-figure").addEventListener("error", (event) => {
+    const fallback = safeMediaUrl(currentCoach().figure, "");
+    if (fallback && event.target.getAttribute("src") !== fallback) event.target.src = fallback;
+  });
 
   function appendUser(text) {
     if (!text) return;
@@ -399,19 +547,9 @@
       foot.append(start);
     }
     card.append(foot);
-    const showArt = (art) => {
-      if (plan || !art || head.querySelector(".card-art")) return;
-      const holder = document.createElement("div");
-      holder.className = "card-art";
-      holder.setAttribute("aria-hidden", "true");
-      if (mountSafeSvg(holder, art)) head.append(holder);
-    };
-    showArt(chart.illustration);
-    if (!plan && !restoring && chart.illustrationTurnId) {
-      api.request("/api/turn", { json: { action: "illustrate", turnId: chart.illustrationTurnId } })
-        .then((result) => showArt(result?.illustration))
-        .catch(() => {}); // The measured chart is already visible.
-    }
+    // The measured chart is the card. The generated illustration of the same
+    // series rendered pale and unreadable in the thread (and as a broken 44px
+    // corner icon before), so it isn't requested or shown here.
     thread.append(card);
     renderWorkoutScene(workout);
   }
@@ -500,8 +638,8 @@
     persistChat();
     runCards.clear();
     lastCoachLine = { text: "", at: 0 };
-    thread.replaceChildren(greeting);
-    greeting.hidden = false;
+    thread.replaceChildren();
+    showHome();
     $("message").value = "";
     syncControls();
   }
@@ -513,7 +651,18 @@
     $("nav-name").textContent = c.name;
     $("coach-switch").setAttribute("aria-label", "Coach: " + c.name + ". Change coach");
     $("message").placeholder = "Ask " + c.name.split(" ")[0];
-    greeting.textContent = GREETINGS[c.id] || "Hi, it’s " + c.name + ". What would you like to do today?";
+    greeting.textContent = (isPreset(c) && GREETINGS[c.id]) ||
+      (c.custom && typeof c.cue === "string" && c.cue.trim() && !/^Ready when you are/.test(c.cue) ? c.cue.trim() : "") ||
+      "Hi, it’s " + c.name.split(" ")[0] + ". What would you like to do today?";
+    const homeFigure = $("home-figure");
+    const homeSrc = cutoutFor(c);
+    if (homeFigure.getAttribute("src") !== homeSrc) {
+      homeFigure.classList.remove("is-loaded");
+      homeFigure.src = homeSrc;
+      if (homeFigure.complete && homeFigure.naturalWidth) homeFigure.classList.add("is-loaded");
+    }
+    homeFigure.alt = c.name;
+    homeFigure.parentElement.classList.toggle("is-figure", !isPreset(c) && !c.cutout);
     $("profile-coach-avatar").src = avatar;
     // Custom coaches only have a full figure: zoom the round avatar onto the head.
     for (const img of [$("nav-face"), $("profile-coach-avatar")]) img.parentElement.classList.toggle("is-figure", !isPreset(c));
@@ -1107,7 +1256,7 @@
     parts.push(clock(elapsedSeconds(w)));
     card.meta.textContent = parts.join(" · ");
     const points = trackPoints(w, sensor);
-    card.svg.hidden = points.length < 2;
+    card.svg.toggleAttribute("hidden", points.length < 2); // SVG elements have no .hidden property
     if (points.length >= 2) {
       const lats = points.map((p) => p[0]);
       const lons = points.map((p) => p[1]);
@@ -1195,9 +1344,10 @@
     const ride = w.sport === "ride";
     const speed = speedReading(w, sensor);
     renderLiveClock();
-    $("live-hero").textContent = ride
-      ? (speed != null ? (speed * 3.6).toFixed(1) : "—")
-      : (speed != null && speed > 0.3 ? pace(Math.round(1000 / speed)) : "—");
+    // No reading yet: a dim placeholder in the numeral's own shape, never a number.
+    const reading = ride ? speed != null : speed != null && speed > 0.3;
+    $("live-hero").textContent = !reading ? (ride ? "--.-" : "-:--") : ride ? (speed * 3.6).toFixed(1) : pace(Math.round(1000 / speed));
+    $("live-hero").classList.toggle("is-empty", !reading);
     $("live-hero-label").textContent = ride ? "Speed km/h" : "Pace /km";
     $("live-hr-cell").hidden = !liveHr;
     $("live-hr").textContent = liveHr || "";
@@ -1446,6 +1596,7 @@
     if (restored) return;
     restored = true;
     const coachId = preferredCoach || currentCoach().id;
+    quietHome = true; // restored history replaces home without the exit animation
     for (const t of data.turns || []) {
       const answer = t.answer || {};
       if (answer.coachId && answer.coachId !== coachId) continue;
@@ -1458,6 +1609,7 @@
       appendUser(t.message);
       appendCoachTurn(answer, true);
     }
+    quietHome = false;
     scrollThread(true);
   }
 
@@ -1502,7 +1654,9 @@
     if (mapView.open) drawTrack(points, plannedRoute, preview);
 
     maybeSpeedCue(workout);
-    const week = (data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
+    $("home-start").hidden = Boolean(workout);
+    if (app.dataset.home !== "off") renderHomeSub();
+    const week =(data.weekly || []).reduce((sum, d) => sum + (Number(d.km) || 0), 0);
     $("profile-week").textContent = week > 0 ? week.toFixed(1) + " km this week" : "No workouts this week";
     syncMode();
     syncControls();
@@ -1518,6 +1672,28 @@
     if (!$("workout-banner").hidden) syncMode();
   }, 1000);
 
+  // ---------------------------------------------------------------- keyboard
+  // iOS keeps the layout viewport when the keyboard opens and shrinks only the
+  // visual one, so fit the full-bleed app to what is visible: the composer stays
+  // above the keyboard and the chrome never scrolls away.
+  const visual = window.visualViewport;
+  const framed = matchMedia("(min-width: 501px) and (min-height: 600px)");
+  if (visual) {
+    const root = document.documentElement.style;
+    const fitKeyboard = () => {
+      const keyboard = !framed.matches && Math.abs(visual.scale - 1) < 0.01 && innerHeight - visual.height > 120;
+      if (keyboard) {
+        root.setProperty("--kb-h", Math.round(visual.height) + "px");
+        root.setProperty("--kb-y", Math.round(visual.offsetTop) + "px");
+      } else {
+        root.removeProperty("--kb-h");
+        root.removeProperty("--kb-y");
+      }
+    };
+    visual.addEventListener("resize", fitKeyboard);
+    visual.addEventListener("scroll", fitKeyboard);
+  }
+
   // ---------------------------------------------------------------- init
   applyCoach();
   syncControls();
@@ -1526,5 +1702,7 @@
   records.refresh().catch((error) => {
     if (!records.data) $("workout-history-empty").textContent = "Couldn’t load your workouts.";
     showError(error.message);
-  });
+  }).finally(settleHome);
+  // A slow network never leaves the screen blank: home appears after a beat.
+  setTimeout(settleHome, 1200);
 })();

@@ -384,6 +384,12 @@ export async function coachTurn(input, athlete) {
   const proposed = updatedPlan(turn);
   const revision = samePlan(proposed, state.plan) ? null : proposed;
   let chart = null;
+  // A saved chart is a snapshot. Reopen it only when the runner points back at
+  // it or asks to restyle it; a fresh question ("how far this week?") always
+  // gets freshly measured data, even if the model offered an old chart id.
+  const askedText = (hasText ? text : turn.transcript || "").toLowerCase();
+  const pointsBack = /\b(again|previous|earlier|last (chart|graph)|that (chart|graph|one)|same (chart|graph)|reopen|re-open|colou?r|restyle|rename|bigger|smaller|title)\b/.test(askedText);
+  if (!pointsBack) delete rawVisual.savedChartId;
   if (!revision && rawVisual.needed && rawVisual.savedChartId) {
     // An unknown id never falls back to a different chart.
     if (savedCharts.some(c => c.id === rawVisual.savedChartId)) {

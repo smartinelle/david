@@ -39,7 +39,7 @@ const GENERIC_ERROR = "David couldn't answer just now. Try again.";
 
 const {stateFor,changeWorkout,athleteId,personaPortrait} = await import("./server/workouts.mjs");
 const { CoachError, coachTurn } = await import("./server/coach.mjs");
-const { coachJob, findCoach, rosterFor, startCustomCoach } = await import("./server/coaches.mjs");
+const { coachJob, customCoachRequest, findCoach, rosterFor, startCustomCoach } = await import("./server/coaches.mjs");
 
 const phone = process.argv.includes("--phone");
 const port = Number(process.env.PORT || (phone ? 4185 : 4173));
@@ -205,12 +205,14 @@ async function handle(request, response) {
       if (request.method !== "POST") {
         return json(response, 405, { error: "Use POST." });
       }
+      // Same order as api/custom-coach.js: a form mistake never uses up a sculpt.
+      const input = await readJsonBody(request, 8_000_000);
+      customCoachRequest(input);
       const limit = enforceLimit(request, response, "customCoach");
       if (!limit.ok) {
         return json(response, limit.status, { error: limit.error, code: limit.code });
       }
       try {
-        const input = await readJsonBody(request, 8_000_000);
         return json(response, 202, await startCustomCoach(input, owner));
       } finally {
         limit.release();

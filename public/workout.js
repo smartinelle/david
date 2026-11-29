@@ -253,14 +253,28 @@ function workoutClient({ onChange, onError }) {
     notify();
     try {
       if (!owner) await refresh();
-      const w = data?.workout;
-      if (name !== "start" && !w) return;
-      await call({
-        action: name,
-        id: name === "start" ? crypto.randomUUID() : w.id,
-        sport,
-        expectedChanged: w?.changed,
-      });
+      const target = { pause: "paused", resume: "active", finish: "finished" }[name];
+      for (let attempt = 0; ; attempt++) {
+        const w = data?.workout;
+        if (name !== "start" && !w) return;
+        // Another tab or the phone already got there (or ended the workout).
+        if (name !== "start" && (w.status === target || w.status === "finished")) break;
+        try {
+          await call({
+            action: name,
+            id: name === "start" ? crypto.randomUUID() : w.id,
+            sport,
+            expectedChanged: w?.changed,
+          });
+          break;
+        } catch (err) {
+          // 409: the workout changed elsewhere. Act once more on the latest state
+          // instead of asking the runner to refresh.
+          if (err?.status !== 409 || attempt) throw err;
+          await refresh();
+          if (name === "start" && data?.workout && data.workout.status !== "finished") break;
+        }
+      }
       await refresh();
       // The durable sensor queue can retry independently of pause and finish.
       if (name !== "start") flushSamples().catch(() => {});

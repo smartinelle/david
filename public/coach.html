@@ -2,10 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content" />
     <meta name="theme-color" content="#FFFFFF" />
+    <meta name="color-scheme" content="light" />
     <title>David</title>
-    <link rel="stylesheet" href="coach.css?v=30" />
+    <link rel="stylesheet" href="coach.css?v=31" />
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -32,7 +33,7 @@
       <symbol id="i-scene" viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="7" cy="8.5" r="1.5" fill="currentColor"/><path d="m4 15 5-4.5 3 2.5 2-1.5 3.5 3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <main class="app" id="app" data-mode="chat">
+    <main class="app" id="app" data-mode="chat" data-home="pending">
       <!-- 05 CHAT (HOME) -->
       <section id="view-chat" class="chat-view" aria-label="Chat">
         <div class="voice-glow" id="voice-glow" aria-hidden="true"></div>
@@ -58,12 +59,20 @@
           <span class="workout-banner-action">Back to run</span>
         </button>
 
-        <div class="thread" id="thread" aria-live="polite">
-          <p class="msg-coach thread-greeting" id="thread-greeting"></p>
+        <div class="thread" id="thread" aria-live="polite"></div>
+
+        <!-- Home: the empty chat. One large David, his greeting, and a way to start. -->
+        <div class="home" id="home">
+          <div class="figure-ground on-white home-figure">
+            <img class="cutout" id="home-figure" alt="" fetchpriority="high" />
+          </div>
+          <h1 class="home-title" id="thread-greeting"></h1>
+          <p class="home-sub" id="home-sub" hidden></p>
         </div>
 
         <div class="dock">
           <p id="coach-error" class="coach-error" role="alert"></p>
+          <button type="button" class="btn-primary home-start" id="home-start">Start a run</button>
           <form class="composer" id="composer">
             <input id="message" type="text" maxlength="300" autocomplete="off" enterkeyhint="send" aria-label="Message your coach" placeholder="Ask David" />
             <button type="button" class="round-btn ink" id="voice-button" aria-label="Start talking">
@@ -362,7 +371,7 @@
       <div class="figure-ground on-white onboarding-stage">
         <img class="cutout" loading="lazy" id="onboarding-figure" src="assets/coaches/david-wave-cutout.png" alt="" />
       </div>
-      <h1 id="onboarding-title">Meet David.</h1>
+      <h1 id="onboarding-title" tabindex="-1" autofocus>Meet David.</h1>
       <p class="onboarding-lede" id="onboarding-lede">He talks you through every run. Connect what you wear so he can hear your heart.</p>
       <div class="group">
         <button type="button" class="row" id="onboarding-monitor">
@@ -385,6 +394,6 @@
     <script src="track-map.js?v=8"></script>
     <script src="session-timeline.js?v=4"></script>
     <script src="workout-worlds.js?v=2"></script>
-    <script src="coach.js?v=30"></script>
+    <script src="coach.js?v=31"></script>
   </body>
 </html>
