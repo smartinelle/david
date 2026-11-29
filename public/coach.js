@@ -8,6 +8,81 @@
     set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
   };
 
+  // Custom coach figures are generated on a light studio backdrop, not as a
+  // cutout. Lift the figure off it once per image: flood-fill the backdrop from
+  // the border (light, unsaturated pixels), feather the edge, and swap every
+  // <img> showing that portrait to the transparent PNG. No figure in a box.
+  const PORTRAIT_PREFIX = "/api/coaches?portrait=";
+  const matted = new Map(); // portrait url -> Promise<dataURL|null>
+  function matteFigure(src, img) {
+    if (!matted.has(src)) {
+      matted.set(src, new Promise((resolve) => {
+        try {
+          const w = img.naturalWidth, h = img.naturalHeight;
+          if (!w || !h) return resolve(null);
+          const canvas = document.createElement("canvas");
+          canvas.width = w; canvas.height = h;
+          const g = canvas.getContext("2d", { willReadFrequently: true });
+          g.drawImage(img, 0, 0);
+          const image = g.getImageData(0, 0, w, h);
+          const d = image.data;
+          // Backdrop brightness from the border, so a grey or white studio both work.
+          let sum = 0, n = 0;
+          for (let x = 0; x < w; x += 8) for (const y of [2, h - 3]) { const i = (y * w + x) * 4; sum += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; }
+          const floor = Math.max(170, sum / n - 26);
+          const isBackdrop = (i) => {
+            const r = d[i], gr = d[i + 1], b = d[i + 2];
+            const max = Math.max(r, gr, b), min = Math.min(r, gr, b);
+            return (r + gr + b) / 3 >= floor && max - min <= 22;
+          };
+          const seen = new Uint8Array(w * h);
+          const stack = [];
+          for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+          for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+          while (stack.length) {
+            const p = stack.pop();
+            if (seen[p]) continue;
+            seen[p] = 1;
+            if (!isBackdrop(p * 4)) { seen[p] = 2; continue; } // figure edge
+            d[p * 4 + 3] = 0;
+            const x = p % w, y = (p / w) | 0;
+            if (x > 0) stack.push(p - 1);
+            if (x < w - 1) stack.push(p + 1);
+            if (y > 0) stack.push(p - w);
+            if (y < h - 1) stack.push(p + w);
+          }
+          // Feather: edge pixels next to removed backdrop get half alpha.
+          for (let p = 0; p < w * h; p++) {
+            if (seen[p] !== 2) continue;
+            const x = p % w;
+            const near = (x > 0 && d[(p - 1) * 4 + 3] === 0) || (x < w - 1 && d[(p + 1) * 4 + 3] === 0) ||
+              (p >= w && d[(p - w) * 4 + 3] === 0) || (p < w * (h - 1) && d[(p + w) * 4 + 3] === 0);
+            if (near) d[p * 4 + 3] = 140;
+          }
+          // Only use the matte if it removed a real backdrop and kept a real figure.
+          let clear = 0;
+          for (let p = 3; p < d.length; p += 4) if (d[p] === 0) clear++;
+          const share = clear / (w * h);
+          if (share < 0.2 || share > 0.92) return resolve(null);
+          g.putImageData(image, 0, 0);
+          resolve(canvas.toDataURL("image/png"));
+        } catch {
+          resolve(null); // Tainted canvas or decode error: keep the original.
+        }
+      }));
+    }
+    return matted.get(src);
+  }
+  document.addEventListener("load", (event) => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const src = img.getAttribute("src") || "";
+    if (!src.startsWith(PORTRAIT_PREFIX)) return;
+    matteFigure(src, img).then((url) => {
+      if (url && img.getAttribute("src") === src) img.src = url;
+    });
+  }, true);
+
   // Roster order for the picker: Nia, David, Gavid, Luca, Mei, then custom coaches.
   const PRESET_ORDER = ["nia", "david", "gavid", "luca", "mei"];
   const PREVIEW_CLIPS = new Set(["david", "nia", "luca", "mei"]);
@@ -576,7 +651,9 @@
     $("nav-name").textContent = c.name;
     $("coach-switch").setAttribute("aria-label", "Coach: " + c.name + ". Change coach");
     $("message").placeholder = "Ask " + c.name.split(" ")[0];
-    greeting.textContent = (isPreset(c) && GREETINGS[c.id]) || "Hi, it’s " + c.name.split(" ")[0] + ". What would you like to do today?";
+    greeting.textContent = (isPreset(c) && GREETINGS[c.id]) ||
+      (c.custom && typeof c.cue === "string" && c.cue.trim() && !/^Ready when you are/.test(c.cue) ? c.cue.trim() : "") ||
+      "Hi, it’s " + c.name.split(" ")[0] + ". What would you like to do today?";
     const homeFigure = $("home-figure");
     const homeSrc = cutoutFor(c);
     if (homeFigure.getAttribute("src") !== homeSrc) {

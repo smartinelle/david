@@ -253,8 +253,11 @@ test("custom coaches sculpt in the background, once per request", { skip }, asyn
   assert.equal(ready.coach.name, "Rosa");
   assert.equal(ready.coach.voiceStyle, "calm-steady");
   assert.equal(ready.coach.motion, false);
-  assert.equal(requests.length, 1);
-  assert.equal(requests[0].contents[0].parts.filter(p => p.inlineData).length, 1);
+  // One image generation per request (the other call writes the coach's first line).
+  const imageRequests = requests.filter(r => r.generationConfig?.responseModalities?.includes("IMAGE"));
+  assert.equal(imageRequests.length, 1);
+  assert.equal(imageRequests[0].contents[0].parts.filter(p => p.inlineData).length, 1);
+  assert.ok(ready.coach.cue.length > 0);
   assert.deepEqual(await startCustomCoach(input, athlete), { coachId: first.coachId, status: "ready" });
   const roster = await rosterFor(athlete);
   assert.equal(roster.filter(c => c.id === first.coachId).length, 1);
@@ -278,4 +281,14 @@ test("custom coaches sculpt in the background, once per request", { skip }, asyn
   assert.equal((await coachJob(athlete, "custom-000000000000")).status, "failed");
   await assert.rejects(startCustomCoach({ ...input, requestId: "x" }, athlete), { status: 400 });
   await assert.rejects(startCustomCoach({ ...input, requestId: randomUUID(), voiceStyle: "nope" }, athlete), { status: 400 });
+});
+
+test("a custom coach's voice and tagline follow how it should talk", async () => {
+  const { styleFromVibe, taglineFromVibe } = await import("../server/coaches.mjs");
+  assert.equal(styleFromVibe("Gruff Berlin bear. Short sentences. Zero excuses."), "hype-sarge");
+  assert.equal(styleFromVibe("Calm trail runner"), "calm-steady");
+  assert.equal(styleFromVibe("Data nerd who loves splits"), "crisp-analytical");
+  assert.equal(styleFromVibe("Warm and motivating"), "warm-direct");
+  assert.equal(taglineFromVibe("Gruff Berlin bear. Short sentences. Zero excuses."), "Gruff Berlin bear.");
+  assert.ok(taglineFromVibe("a".repeat(30) + " " + "b".repeat(30)).length <= 49);
 });

@@ -204,7 +204,7 @@ export function customCoachRequest(input) {
   if (vibe.length > 200) throw statusError(400, "Keep the coaching style under 200 characters.");
   const appearance = typeof input.appearance === "string" ? input.appearance.trim() : "";
   if (appearance.length > 400) throw statusError(400, "Keep the look under 400 characters.");
-  let voiceStyle = VOICE_STYLES[0].id;
+  let voiceStyle = styleFromVibe(vibe);
   if (input.voiceStyle !== undefined && input.voiceStyle !== null && input.voiceStyle !== "") {
     const style = VOICE_STYLES.find((s) => s.id === input.voiceStyle);
     if (!style) throw statusError(400, "Choose one of the voices.");
@@ -224,6 +224,65 @@ export function customCoachRequest(input) {
     photo = { mimeType, data };
   }
   return { requestId: input.requestId, name, vibe, appearance, voiceStyle, photo };
+}
+
+// The create flow only asks "How should they talk?", so the voice follows that
+// description. First match wins; an explicit voiceStyle still overrides it.
+const VIBE_VOICES = [
+  [/\b(gruff|tough|hard|drill|sergeant|zero excuses|no excuses|bear|grit|intense|loud|beast|savage|relentless|military)\b/i, "hype-sarge"],
+  [/\b(calm|zen|steady|chill|relaxed|trail|breathe|patient|easy)/i, "calm-steady"],
+  [/\b(data|numbers|analytic|nerd|precise|splits|science)/i, "crisp-analytical"],
+  [/\b(soft|gentle|kind|warm-hearted|caring|sweet|reassuring)/i, "gentle-flow"],
+  [/\b(brisk|strict|short sentences|blunt|no fluff|direct)/i, "firm-direct"],
+  [/\b(energ|hype|upbeat|bubbly|fun|cheer|excit|party)/i, "energetic-upbeat"],
+  [/\b(chatty|friend|buddy|conversational|storyteller)/i, "rich-close"],
+];
+
+export function styleFromVibe(vibe) {
+  const text = String(vibe || "");
+  for (const [pattern, id] of VIBE_VOICES) {
+    if (pattern.test(text) && VOICE_STYLES.some((s) => s.id === id)) return id;
+  }
+  return VOICE_STYLES[0].id;
+}
+
+// "Gruff Berlin bear. Short sentences. Zero excuses." -> "Gruff Berlin bear."
+export function taglineFromVibe(vibe) {
+  const text = String(vibe || "").trim();
+  const sentence = text.match(/^.{3,60}?[.!?](?=\s|$)/)?.[0];
+  if (sentence) return sentence;
+  if (text.length <= 48) return text;
+  return text.slice(0, 48).replace(/\s+\S*$/, "") + "…";
+}
+
+// One short first line in the coach's own voice for the reveal and home screen.
+async function firstLine(name, vibe) {
+  const fallback = "Ready when you are. Let’s run.";
+  if (!process.env.GEMINI_API_KEY) return fallback;
+  try {
+    const res = await fetch(
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent",
+      {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+        headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text:
+            `You are ${name}, a running coach. How you talk: ${vibe}\n` +
+            "Write the very first thing you say to your runner when you meet them, in English, " +
+            "in your own voice: one or two short sentences, at most 70 characters, no emoji, no quotes, no name of the runner." }] }],
+          generationConfig: { temperature: 0.9, maxOutputTokens: 60 },
+        }),
+      },
+    );
+    if (!res.ok) return fallback;
+    const out = (await res.json()).candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim()
+      .replace(/^["“”']+|["“”']+$/g, "").replace(/\s+/g, " ");
+    return out && out.length >= 4 && out.length <= 90 ? out : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 // The same request always maps to the same coach id, even after a restart.
@@ -297,14 +356,17 @@ export async function coachJob(athlete, coachId) {
 }
 
 async function sculptCoach(athlete, id, { name, vibe, appearance, voiceStyle, photo }) {
-  const image = await generateVinylCoachImage({ name, vibe, appearance, photo });
+  const [image, cue] = await Promise.all([
+    generateVinylCoachImage({ name, vibe, appearance, photo }),
+    firstLine(name, vibe),
+  ]);
   const voice = resolveVoice({ style: voiceStyle });
   const coach = {
     id,
     name,
     role: "Your own coach",
-    tagline: vibe.length <= 42 ? vibe : vibe.slice(0, 39).trimEnd() + "...",
-    cue: "Ready when you are. Let’s run together.",
+    tagline: taglineFromVibe(vibe),
+    cue,
     hue: pickHue(name, vibe),
     accent: "#EA4B0A",
     personaPrompt: `You are ${name}, a custom running coach. Coaching vibe: ${vibe}. Speak concisely and naturally in 1–3 sentences suitable for voice coaching during a run.`,
